@@ -1,0 +1,15 @@
+{
+  "domain": "droplight",
+  "name": "DropLight",
+  "codeowners": [
+    "@Guciolek"
+  ],
+  "config_flow": true,
+  "dependencies": [],
+  "documentation": "https://github.com/Guciolek/DropLight",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "issue_tracker": "https://github.com/Guciolek/DropLight/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}

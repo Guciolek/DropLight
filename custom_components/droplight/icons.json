@@ -1,0 +1,65 @@
+{
+  "entity": {
+    "switch": {
+      "show": {
+        "default": "mdi:led-strip-variant",
+        "state": {
+          "off": "mdi:led-strip-variant-off"
+        }
+      }
+    },
+    "number": {
+      "brightness": {
+        "default": "mdi:brightness-6"
+      }
+    },
+    "button": {
+      "test_layout": {
+        "default": "mdi:vector-square"
+      }
+    },
+    "binary_sensor": {
+      "song_synced": {
+        "default": "mdi:sync-off",
+        "state": {
+          "on": "mdi:sync"
+        }
+      }
+    },
+    "sensor": {
+      "part": {
+        "default": "mdi:music-box-multiple",
+        "state": {
+          "calm": "mdi:weather-night",
+          "buildup": "mdi:trending-up",
+          "pause": "mdi:pause-circle-outline",
+          "drop": "mdi:arrow-down-bold-circle",
+          "groove": "mdi:music-note"
+        }
+      },
+      "effect": {
+        "default": "mdi:auto-fix"
+      },
+      "bpm": {
+        "default": "mdi:metronome"
+      },
+      "song_title": {
+        "default": "mdi:music"
+      },
+      "song_status": {
+        "default": "mdi:cloud-search",
+        "state": {
+          "ready": "mdi:check-circle-outline",
+          "error": "mdi:alert-circle-outline",
+          "not_found": "mdi:help-circle-outline",
+          "downloading": "mdi:download",
+          "analyzing": "mdi:chart-bell-curve",
+          "idle": "mdi:sleep"
+        }
+      },
+      "sync_confidence": {
+        "default": "mdi:sync"
+      }
+    }
+  }
+}

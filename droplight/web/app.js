@@ -1,0 +1,574 @@
+// DropLight web panel. Plain JS, no build step, no external dependencies.
+"use strict";
+
+// ---- Project links (author fills in the TODO account names) ----
+const GITHUB_URL = "https://github.com/Guciolek/DropLight";
+const BUYCOFFEE_ACCOUNT = "guciolek";
+const BMAC_ACCOUNT = "guciolek";
+const BUYCOFFEE_URL = "https://buycoffee.to/" + BUYCOFFEE_ACCOUNT;
+const BMAC_URL = "https://buymeacoffee.com/" + BMAC_ACCOUNT;
+const SPONSORS_URL = "https://github.com/sponsors/Guciolek";
+
+// Relative API base so the panel also works behind a reverse proxy / HA ingress.
+const API = "api/";
+const STATE_INTERVAL_MS = 1000;
+const FRAME_INTERVAL_MS = 200;
+const PREVIEW_SECONDS = 10;
+
+let lang = "pl";
+let state = null;
+let cfg = null;          // working copy of config being edited
+let cfgDirty = false;
+let effects = [];
+let geometry = null;
+let audioDevices = [];
+let previewTimer = null;
+
+// ---------- helpers ----------
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+function t(key, vars) {
+  const dict = window.I18N[lang] || window.I18N.pl;
+  let s = dict[key] ?? window.I18N.pl[key] ?? key;
+  if (vars) for (const k in vars) s = s.replace("{" + k + "}", vars[k]);
+  return s;
+}
+
+function el(tag, attrs = {}, ...children) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === "class") e.className = v;
+    else if (k === "text") e.textContent = v;
+    else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
+    else if (v === true) e.setAttribute(k, "");
+    else if (v !== false && v != null) e.setAttribute(k, v);
+  }
+  for (const c of children) if (c != null) e.append(c);
+  return e;
+}
+
+async function api(path, method = "GET", body) {
+  const opts = { method, headers: {} };
+  if (body !== undefined) {
+    opts.headers["Content-Type"] = "application/json";
+    opts.body = JSON.stringify(body);
+  }
+  const r = await fetch(API + path, opts);
+  let data = null;
+  try { data = await r.json(); } catch (_) { /* empty body */ }
+  if (!r.ok && !(data && data.errors)) throw new Error((data && data.error) || ("HTTP " + r.status));
+  return data;
+}
+
+function toast(msg, bad = false) {
+  const box = $("#toast");
+  box.textContent = msg;
+  box.classList.toggle("bad", bad);
+  box.classList.remove("hidden");
+  clearTimeout(toast._t);
+  toast._t = setTimeout(() => box.classList.add("hidden"), 3000);
+}
+
+function getPath(obj, path) {
+  return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+function setPath(obj, path, val) {
+  const ks = path.split(".");
+  let o = obj;
+  for (const k of ks.slice(0, -1)) { if (o[k] == null || typeof o[k] !== "object") o[k] = {}; o = o[k]; }
+  o[ks[ks.length - 1]] = val;
+}
+function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+function fmtTime(s) {
+  if (s == null || !Number.isFinite(s)) return "–";
+  s = Math.max(0, Math.floor(s));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+// ---------- language ----------
+function applyI18n() {
+  document.documentElement.lang = lang;
+  $$("[data-i18n]").forEach(n => { n.textContent = t(n.dataset.i18n); });
+  $$(".lang button").forEach(b => b.classList.toggle("active", b.dataset.lang === lang));
+  if (state) renderState();
+  if (cfg) renderConfig();
+  renderEffects();
+}
+function setLang(l) {
+  lang = l === "en" ? "en" : "pl";
+  try { localStorage.setItem("droplight.lang", lang); } catch (_) {}
+  applyI18n();
+}
+
+// ---------- tabs ----------
+function showTab(name) {
+  $$(".tab").forEach(b => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".tabpane").forEach(p => p.classList.toggle("active", p.id === "tab-" + name));
+  if (name === "settings" && !cfgDirty) loadConfig();
+  if (name === "effects") loadEffects();
+}
+
+// ---------- live state ----------
+async function pollState() {
+  try {
+    state = await api("state");
+    $("#conn-banner").classList.add("hidden");
+    renderState();
+  } catch (_) {
+    $("#conn-banner").classList.remove("hidden");
+  } finally {
+    setTimeout(pollState, STATE_INTERVAL_MS);
+  }
+}
+
+function renderState() {
+  const s = state;
+  if (!s) return;
+  const pw = $("#power");
+  pw.classList.toggle("on", !!s.enabled);
+  pw.classList.toggle("off", !s.enabled);
+  pw.setAttribute("aria-pressed", String(!!s.enabled));
+  $("#power-label").textContent = t(s.enabled ? "show.on" : "show.off");
+
+  const song = s.song || {};
+  const hasSong = !!(song.title || song.artist);
+  $("#song-title").textContent = hasSong ? (song.title || "—") : t("song.none");
+  $("#song-artist").textContent = song.artist || "";
+  const src = $("#song-source");
+  src.textContent = song.source ? t("song.source." + song.source) : "";
+  src.className = "chip " + (song.source === "scenario" ? "chip-good" : "chip-info");
+  src.hidden = !song.source;
+  const st = $("#song-status");
+  const status = song.status || "idle";
+  st.textContent = t("status." + status);
+  const busy = ["searching", "downloading", "analyzing"].includes(status);
+  const bad = ["not_found", "too_long", "error"].includes(status);
+  st.className = "chip " + (busy ? "chip-busy" : bad ? "chip-warn" : status === "ready" ? "chip-good" : "");
+  const sy = $("#song-sync");
+  sy.hidden = song.source !== "scenario";
+  sy.textContent = t(song.synced ? "song.synced" : "song.not_synced");
+  sy.className = "chip " + (song.synced ? "chip-good" : "chip-busy");
+  const conf = Math.max(0, Math.min(1, num(song.confidence)));
+  $("#song-conf").style.width = (conf * 100).toFixed(0) + "%";
+  $("#song-conf-txt").textContent = song.confidence == null ? "–" : (conf * 100).toFixed(0) + "%";
+  $("#song-pos").textContent = fmtTime(song.position);
+
+  const part = $("#st-part");
+  part.textContent = s.part ? t("part." + s.part) : "–";
+  part.dataset.part = s.part || "";
+  $("#st-bpm").textContent = s.bpm ? Number(s.bpm).toFixed(0) : "–";
+  $("#st-effect").textContent = effectName(s.effect) || "–";
+  $("#st-palette").textContent = s.palette || "–";
+  $("#st-char").textContent = t("char." + (s.character || "null"));
+  $("#st-drop").style.width = (Math.max(0, Math.min(1, num(s.ai_drop))) * 100).toFixed(0) + "%";
+  $("#st-level").style.width = (Math.max(0, Math.min(1, num(s.audio_level))) * 100).toFixed(1) + "%";
+  $("#version").textContent = s.version || "–";
+}
+
+function effectName(id) {
+  if (!id) return "";
+  const e = effects.find(x => x.id === id);
+  return e && e.name ? (e.name[lang] || e.name.en || id) : id;
+}
+
+async function togglePower() {
+  if (!state) return;
+  try {
+    state = await api(state.enabled ? "off" : "on", "POST");
+    renderState();
+  } catch (e) { toast(t("err.request") + ": " + e.message, true); }
+}
+
+// ---------- live preview ----------
+const canvas = () => $("#preview");
+
+async function loadGeometry() {
+  try {
+    geometry = await api("geometry");
+  } catch (_) { geometry = null; }
+  const ok = geometry && geometry.n > 0 && Array.isArray(geometry.xy) && geometry.xy.length;
+  $("#no-geo").classList.toggle("hidden", !!ok);
+  canvas().classList.toggle("hidden", !ok);
+  if (ok) sizeCanvas();
+}
+
+function geoBounds() {
+  let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+  for (const [x, y] of geometry.xy) {
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return { x0, x1, y0, y1 };
+}
+
+function sizeCanvas() {
+  if (!geometry) return;
+  const c = canvas();
+  const w = c.parentElement.clientWidth || 600;
+  const b = geoBounds();
+  const gw = Math.max(b.x1 - b.x0, 0.01), gh = Math.max(b.y1 - b.y0, 0.0);
+  // Aspect from geometry, but keep a sensible min/max height (straight strips are flat).
+  let h = Math.round(w * (gh / gw));
+  h = Math.max(70, Math.min(h + 40, Math.round(w * 0.75)));
+  const dpr = window.devicePixelRatio || 1;
+  c.style.height = h + "px";
+  c.width = Math.round(w * dpr);
+  c.height = Math.round(h * dpr);
+  c._layout = { w, h, dpr, b, gw, gh };
+}
+
+function decodeRgb(b64) {
+  const bin = atob(b64 || "");
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+function drawFrame(rgb) {
+  const c = canvas();
+  const L = c._layout;
+  if (!geometry || !L) return;
+  const ctx = c.getContext("2d");
+  ctx.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "#06070c";
+  ctx.fillRect(0, 0, L.w, L.h);
+  const pad = 18;
+  const sx = (L.w - 2 * pad) / L.gw;
+  const sy = L.gh > 0 ? (L.h - 2 * pad) / L.gh : 0;
+  const n = geometry.xy.length;
+  const r = Math.max(1.5, Math.min(5, (L.w / Math.max(n, 1)) * 1.4));
+  const pts = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const [x, y] = geometry.xy[i];
+    const px = pad + (x - L.b.x0) * sx;
+    const py = L.gh > 0 ? pad + (y - L.b.y0) * sy : L.h / 2;
+    pts[i] = [px, py, rgb[i * 3] || 0, rgb[i * 3 + 1] || 0, rgb[i * 3 + 2] || 0];
+  }
+  // Glow pass (additive), then crisp LED cores.
+  ctx.globalCompositeOperation = "lighter";
+  for (const [px, py, R, G, B] of pts) {
+    if (R + G + B < 6) continue;
+    const g = ctx.createRadialGradient(px, py, 0, px, py, r * 5);
+    g.addColorStop(0, `rgba(${R},${G},${B},0.55)`);
+    g.addColorStop(1, `rgba(${R},${G},${B},0)`);
+    ctx.fillStyle = g;
+    ctx.fillRect(px - r * 5, py - r * 5, r * 10, r * 10);
+  }
+  ctx.globalCompositeOperation = "source-over";
+  for (const [px, py, R, G, B] of pts) {
+    ctx.beginPath();
+    ctx.arc(px, py, r, 0, Math.PI * 2);
+    ctx.fillStyle = R + G + B < 6 ? "#1a1d28" : `rgb(${R},${G},${B})`;
+    ctx.fill();
+  }
+}
+
+async function pollFrame() {
+  const visible = $("#tab-status").classList.contains("active") && !document.hidden;
+  if (geometry && visible) {
+    try {
+      const f = await api("frame");
+      drawFrame(decodeRgb(f && f.rgb));
+    } catch (_) { /* state poll shows the banner */ }
+  }
+  setTimeout(pollFrame, FRAME_INTERVAL_MS);
+}
+
+// ---------- settings ----------
+async function loadConfig() {
+  try {
+    const [c, devs] = await Promise.all([api("config"), api("audio_devices").catch(() => [])]);
+    cfg = c;
+    audioDevices = Array.isArray(devs) ? devs : [];
+    setDirty(false);
+    $("#save-errors").innerHTML = "";
+    $("#save-msg").textContent = "";
+    renderConfig();
+  } catch (e) { toast(t("err.request") + ": " + e.message, true); }
+}
+
+function setDirty(d) {
+  cfgDirty = d;
+  const m = $("#save-msg");
+  m.className = "small" + (d ? " warn-text" : "");
+  if (d) m.textContent = t("set.unsaved");
+}
+
+function ensureCfgShape() {
+  cfg.outputs = cfg.outputs || [];
+  cfg.layout = cfg.layout || {};
+  cfg.layout.type = cfg.layout.type || "strip";
+  cfg.layout.strip = cfg.layout.strip || { center: 0.5 };
+  cfg.layout.frame = cfg.layout.frame || { corners: [0, 0, 0, 0], bottom_center: 0 };
+  if (!Array.isArray(cfg.layout.frame.corners)) cfg.layout.frame.corners = [0, 0, 0, 0];
+  cfg.layout.groups = cfg.layout.groups || [];
+  cfg.audio = cfg.audio || {};
+  cfg.show = cfg.show || {};
+  cfg.scenario = cfg.scenario || {};
+}
+
+function renderConfig() {
+  if (!cfg) return;
+  ensureCfgShape();
+  // brightness
+  const br = cfg.show.brightness ?? 255;
+  $("#brightness").value = br;
+  $("#brightness-val").textContent = Math.round(br / 2.55) + "%";
+  renderOutputs();
+  // layout
+  $$("#layout-type button").forEach(b => b.classList.toggle("active", b.dataset.type === cfg.layout.type));
+  $$(".layout-pane").forEach(p => p.classList.toggle("active", p.id === "layout-" + cfg.layout.type));
+  $("#strip-center").value = cfg.layout.strip.center ?? 0.5;
+  $$("[data-corner]").forEach(i => { i.value = cfg.layout.frame.corners[+i.dataset.corner] ?? 0; });
+  $("#frame-bc").value = cfg.layout.frame.bottom_center ?? 0;
+  renderGroups();
+  // audio
+  const sel = $("#audio-device");
+  sel.innerHTML = "";
+  const cur = cfg.audio.device ?? "default";
+  const opts = [{ id: "default", name: t("set.audio.default") }, ...audioDevices.filter(d => d.id !== "default")];
+  if (!opts.some(o => String(o.id) === String(cur))) opts.push({ id: cur, name: String(cur) });
+  for (const d of opts) {
+    const label = d.name + (d.inputs ? ` (${d.inputs} ch)` : "") + (d.id !== "default" ? ` — ${d.id}` : "");
+    sel.append(el("option", { value: d.id, text: label }));
+  }
+  sel.value = cur;
+  $("#audio-gain").value = cfg.audio.gain ?? 1.0;
+  // simple bound fields
+  $$("#tab-settings [data-path]").forEach(i => {
+    const v = getPath(cfg, i.dataset.path);
+    if (i.type === "checkbox") i.checked = !!v; else i.value = v ?? "";
+  });
+  $("#cfg-language").value = cfg.language || "pl";
+}
+
+function numField(labelKey, value, onChange, attrs = {}) {
+  return el("label", { class: "field" },
+    el("span", { text: t(labelKey) }),
+    el("input", { type: "number", value: value ?? "", ...attrs,
+      oninput: e => { onChange(e.target.value === "" ? null : Number(e.target.value)); setDirty(true); } }));
+}
+function textField(labelKey, value, onChange, attrs = {}) {
+  return el("label", { class: "field" },
+    el("span", { text: t(labelKey) }),
+    el("input", { type: "text", value: value ?? "", ...attrs,
+      oninput: e => { onChange(e.target.value); setDirty(true); } }));
+}
+
+function renderOutputs() {
+  const box = $("#outputs-list");
+  box.innerHTML = "";
+  cfg.outputs.forEach((o, idx) => {
+    const card = el("div", { class: "subcard" },
+      el("div", { class: "grid fields3" },
+        textField("set.out.name", o.name, v => { o.name = v; renderGroups(); }),
+        textField("set.out.host", o.host, v => { o.host = v; }, { placeholder: "192.168.1.50", inputmode: "decimal" }),
+        numField("set.out.port", o.port, v => { o.port = v; }, { min: 1, max: 65535 }),
+        numField("set.out.leds", o.leds, v => { o.leds = v; }, { min: 1 }),
+        numField("set.out.start", o.start, v => { o.start = v; }, { min: 0 }),
+      ),
+      el("button", { class: "btn danger small-btn", text: t("set.out.remove"),
+        onclick: () => { cfg.outputs.splice(idx, 1); setDirty(true); renderOutputs(); renderGroups(); } }));
+    box.append(card);
+  });
+}
+
+function renderGroups() {
+  const box = $("#groups-list");
+  box.innerHTML = "";
+  const outNames = cfg.outputs.map(o => o.name).filter(Boolean);
+  cfg.layout.groups.forEach((g, idx) => {
+    const outSel = el("select", { onchange: e => { g.output = e.target.value; setDirty(true); } });
+    const names = outNames.includes(g.output) || !g.output ? outNames : [...outNames, g.output];
+    for (const n of names) outSel.append(el("option", { value: n, text: n }));
+    outSel.value = g.output || outNames[0] || "";
+    if (!g.output && outNames[0]) g.output = outNames[0];
+    const roleSel = el("select", { onchange: e => { g.role = e.target.value; setDirty(true); } });
+    for (const r of ["left", "right", "top", "bottom", "center", "any"]) roleSel.append(el("option", { value: r, text: t("role." + r) }));
+    roleSel.value = g.role || "any";
+    const chk = (key, labelKey) => el("label", { class: "switch-row" }, el("span", { text: t(labelKey) }),
+      el("input", { type: "checkbox", class: "switch", checked: !!g[key],
+        onchange: e => { g[key] = e.target.checked; setDirty(true); } }));
+    box.append(el("div", { class: "subcard" },
+      el("div", { class: "grid fields3" },
+        textField("set.groups.name", g.name, v => { g.name = v; }),
+        el("label", { class: "field" }, el("span", { text: t("set.groups.output") }), outSel),
+        el("label", { class: "field" }, el("span", { text: t("set.groups.role") }), roleSel),
+        numField("set.groups.from", g.from, v => { g.from = v; }, { min: 0 }),
+        numField("set.groups.to", g.to, v => { g.to = v; }, { min: 0 }),
+      ),
+      chk("vertical", "set.groups.vertical"),
+      chk("reverse", "set.groups.reverse"),
+      el("button", { class: "btn danger small-btn", text: t("set.out.remove"),
+        onclick: () => { cfg.layout.groups.splice(idx, 1); setDirty(true); renderGroups(); } })));
+  });
+}
+
+async function saveConfig() {
+  if (!cfg) return;
+  const errs = $("#save-errors");
+  errs.innerHTML = "";
+  try {
+    const r = await api("config", "PUT", cfg);
+    if (r && r.ok) {
+      setDirty(false);
+      const m = $("#save-msg");
+      m.className = "small ok-text";
+      m.textContent = t("set.saved");
+      toast(t("set.saved"));
+      loadGeometry();
+    } else {
+      const m = $("#save-msg");
+      m.className = "small bad-text";
+      m.textContent = t("set.errors");
+      for (const e of (r && r.errors) || []) errs.append(el("li", { text: typeof e === "string" ? e : JSON.stringify(e) }));
+    }
+  } catch (e) { toast(t("err.request") + ": " + e.message, true); }
+}
+
+let brightnessTimer = null;
+function onBrightness(e) {
+  const v = Number(e.target.value);
+  $("#brightness-val").textContent = Math.round(v / 2.55) + "%";
+  if (cfg) cfg.show.brightness = v;  // keep in sync so a later save keeps it
+  clearTimeout(brightnessTimer);
+  brightnessTimer = setTimeout(() => {
+    api("brightness", "POST", { value: v }).catch(err => toast(t("err.request") + ": " + err.message, true));
+  }, 150);
+}
+
+async function testLayout() {
+  try {
+    await api("test_layout", "POST");
+    $("#test-msg").textContent = t("set.test_started");
+  } catch (e) { toast(t("err.request") + ": " + e.message, true); }
+}
+
+function bindSettings() {
+  $("#brightness").addEventListener("input", onBrightness);
+  $("#add-output").addEventListener("click", () => {
+    const last = cfg.outputs[cfg.outputs.length - 1];
+    cfg.outputs.push({ name: "WLED " + (cfg.outputs.length + 1), type: "wled_ddp", host: "", port: 4048,
+      leds: last ? last.leds : 60, start: 0 });
+    setDirty(true); renderOutputs(); renderGroups();
+  });
+  $$("#layout-type button").forEach(b => b.addEventListener("click", () => {
+    cfg.layout.type = b.dataset.type; setDirty(true); renderConfig();
+  }));
+  $("#strip-center").addEventListener("input", e => { cfg.layout.strip.center = num(e.target.value); setDirty(true); });
+  $$("[data-corner]").forEach(i => i.addEventListener("input", e => {
+    cfg.layout.frame.corners[+i.dataset.corner] = num(e.target.value); setDirty(true);
+  }));
+  $("#frame-bc").addEventListener("input", e => { cfg.layout.frame.bottom_center = num(e.target.value); setDirty(true); });
+  $("#add-group").addEventListener("click", () => {
+    const gs = cfg.layout.groups;
+    const prev = gs[gs.length - 1];
+    const from = prev ? num(prev.to) + 1 : 0;
+    gs.push({ name: (lang === "pl" ? "Odcinek " : "Piece ") + (gs.length + 1), output: (cfg.outputs[0] || {}).name || "",
+      from, to: from + 59, role: "any", vertical: false, reverse: false });
+    setDirty(true); renderGroups();
+  });
+  $("#audio-device").addEventListener("change", e => { cfg.audio.device = e.target.value; setDirty(true); });
+  $("#audio-gain").addEventListener("input", e => { cfg.audio.gain = num(e.target.value); setDirty(true); });
+  $$("#tab-settings [data-path]").forEach(i => i.addEventListener(i.type === "checkbox" ? "change" : "input", e => {
+    const v = i.type === "checkbox" ? e.target.checked : num(e.target.value);
+    setPath(cfg, i.dataset.path, v); setDirty(true);
+  }));
+  $("#cfg-language").addEventListener("change", e => { cfg.language = e.target.value; setDirty(true); setLang(e.target.value); });
+  $("#save-config").addEventListener("click", saveConfig);
+  $("#reload-config").addEventListener("click", loadConfig);
+  $("#test-layout").addEventListener("click", testLayout);
+}
+
+// ---------- effects ----------
+async function loadEffects() {
+  try {
+    const list = await api("effects");
+    effects = Array.isArray(list) ? list : [];
+    renderEffects();
+  } catch (e) { /* banner covers connectivity */ }
+}
+
+function renderEffects() {
+  const box = $("#effects-list");
+  if (!box) return;
+  box.innerHTML = "";
+  for (const group of ["drop", "buildup", "calm"]) {
+    const items = effects.filter(e => e.group === group);
+    if (!items.length) continue;
+    const sec = el("div", { class: "card" }, el("h2", { text: t("eff.group." + group) }));
+    for (const e of items) {
+      const name = (e.name && (e.name[lang] || e.name.en)) || e.id;
+      const desc = (e.description && (e.description[lang] || e.description.en)) || "";
+      const badges = el("div", { class: "chips" },
+        ...(e.character || []).map(c => el("span", { class: "chip chip-char-" + c, text: t("char." + c) })));
+      const sw = el("input", { type: "checkbox", class: "switch", checked: e.enabled !== false, "aria-label": t("eff.enabled"),
+        onchange: async ev => {
+          const on = ev.target.checked;
+          try { await api("effects/" + encodeURIComponent(e.id), "POST", { enabled: on }); e.enabled = on; row.classList.toggle("disabled", !on); }
+          catch (err) { ev.target.checked = !on; toast(t("err.request") + ": " + err.message, true); }
+        } });
+      const pbtn = el("button", { class: "btn small-btn", text: t("eff.preview"), "data-effect": e.id,
+        onclick: () => previewEffect(e.id) });
+      const row = el("div", { class: "effect" + (e.enabled === false ? " disabled" : "") },
+        el("div", { class: "effect-main" },
+          el("div", { class: "effect-name", text: name }),
+          el("div", { class: "muted small", text: desc }),
+          badges),
+        el("div", { class: "effect-actions" }, pbtn, sw));
+      sec.append(row);
+    }
+    box.append(sec);
+  }
+}
+
+async function previewEffect(id) {
+  const bpm = state && state.bpm ? Math.round(state.bpm) : 120;
+  try {
+    await api("preview", "POST", { effect: id, seconds: PREVIEW_SECONDS, bpm });
+  } catch (e) { toast(t("err.request") + ": " + e.message, true); return; }
+  clearInterval(previewTimer);
+  let left = PREVIEW_SECONDS;
+  const update = () => {
+    $$("[data-effect]").forEach(b => {
+      const active = b.dataset.effect === id && left > 0;
+      b.classList.toggle("active", active);
+      b.textContent = active ? t("eff.previewing", { s: left }) : t("eff.preview");
+    });
+  };
+  update();
+  previewTimer = setInterval(() => { left--; update(); if (left <= 0) clearInterval(previewTimer); }, 1000);
+}
+
+// ---------- init ----------
+function initFooter() {
+  $("#gh-link").href = GITHUB_URL;
+  $("#sup-buycoffee").href = BUYCOFFEE_URL;
+  $("#sup-bmac").href = BMAC_URL;
+  $("#sup-ghs").href = SPONSORS_URL;
+}
+
+async function init() {
+  initFooter();
+  let saved = null;
+  try { saved = localStorage.getItem("droplight.lang"); } catch (_) {}
+  lang = saved || "pl";
+  applyI18n();
+  $$(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  $$(".lang button").forEach(b => b.addEventListener("click", () => setLang(b.dataset.lang)));
+  $("#power").addEventListener("click", togglePower);
+  bindSettings();
+  window.addEventListener("resize", () => { if (geometry) sizeCanvas(); });
+  if (!saved) {
+    // No local choice yet: follow the language stored in the engine config.
+    api("config").then(c => { if (c && c.language && c.language !== lang) setLang(c.language); }).catch(() => {});
+  }
+  pollState();
+  loadEffects();
+  await loadGeometry();
+  pollFrame();
+}
+
+document.addEventListener("DOMContentLoaded", init);

@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to DropLight",
+        "description": "Enter the address of the DropLight engine.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the machine running the DropLight engine.",
+          "port": "REST API port of the engine (default 8793)."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure DropLight",
+        "description": "Change the address of the DropLight engine.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Hostname or IP address of the machine running the DropLight engine.",
+          "port": "REST API port of the engine (default 8793)."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Failed to connect to the DropLight engine.",
+      "invalid_response": "The device did not respond like a DropLight engine.",
+      "unknown": "Unexpected error."
+    },
+    "abort": {
+      "already_configured": "This DropLight engine is already configured.",
+      "reconfigure_successful": "Reconfiguration was successful."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "DropLight options",
+        "description": "Choose media players whose current song is sent to DropLight so it can load the song scenario.",
+        "data": {
+          "media_players": "Media players to follow"
+        },
+        "data_description": {
+          "media_players": "If several are selected, the one that is playing is preferred."
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "show": {
+        "name": "Show"
+      }
+    },
+    "number": {
+      "brightness": {
+        "name": "Brightness"
+      }
+    },
+    "button": {
+      "test_layout": {
+        "name": "Test layout"
+      }
+    },
+    "binary_sensor": {
+      "song_synced": {
+        "name": "Song synced"
+      }
+    },
+    "sensor": {
+      "part": {
+        "name": "Part",
+        "state": {
+          "calm": "Calm",
+          "buildup": "Build-up",
+          "pause": "Pause",
+          "drop": "Drop",
+          "groove": "Groove"
+        }
+      },
+      "effect": {
+        "name": "Effect",
+        "state_attributes": {
+          "palette": {
+            "name": "Palette"
+          },
+          "character": {
+            "name": "Character"
+          }
+        }
+      },
+      "bpm": {
+        "name": "BPM"
+      },
+      "song_title": {
+        "name": "Song title",
+        "state_attributes": {
+          "artist": {
+            "name": "Artist"
+          },
+          "source": {
+            "name": "Source"
+          },
+          "position": {
+            "name": "Position"
+          }
+        }
+      },
+      "song_status": {
+        "name": "Song status",
+        "state": {
+          "idle": "Idle",
+          "searching": "Searching",
+          "downloading": "Downloading",
+          "analyzing": "Analyzing",
+          "ready": "Ready",
+          "not_found": "Not found",
+          "too_long": "Too long",
+          "error": "Error"
+        }
+      },
+      "sync_confidence": {
+        "name": "Sync confidence"
+      }
+    }
+  }
+}

@@ -1,0 +1,131 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Połącz z DropLight",
+        "description": "Podaj adres silnika DropLight.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Nazwa hosta lub adres IP komputera, na którym działa silnik DropLight.",
+          "port": "Port REST API silnika (domyślnie 8793)."
+        }
+      },
+      "reconfigure": {
+        "title": "Zmień konfigurację DropLight",
+        "description": "Zmień adres silnika DropLight.",
+        "data": {
+          "host": "Host",
+          "port": "Port"
+        },
+        "data_description": {
+          "host": "Nazwa hosta lub adres IP komputera, na którym działa silnik DropLight.",
+          "port": "Port REST API silnika (domyślnie 8793)."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Nie można połączyć się z silnikiem DropLight.",
+      "invalid_response": "Urządzenie nie odpowiada jak silnik DropLight.",
+      "unknown": "Nieoczekiwany błąd."
+    },
+    "abort": {
+      "already_configured": "Ten silnik DropLight jest już skonfigurowany.",
+      "reconfigure_successful": "Zmiana konfiguracji powiodła się."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcje DropLight",
+        "description": "Wybierz odtwarzacze, których bieżący utwór będzie wysyłany do DropLight (wczytanie scenariusza utworu).",
+        "data": {
+          "media_players": "Śledzone odtwarzacze"
+        },
+        "data_description": {
+          "media_players": "Przy kilku odtwarzaczach pierwszeństwo ma ten, który gra."
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "show": {
+        "name": "Pokaz"
+      }
+    },
+    "number": {
+      "brightness": {
+        "name": "Jasność"
+      }
+    },
+    "button": {
+      "test_layout": {
+        "name": "Test układu"
+      }
+    },
+    "binary_sensor": {
+      "song_synced": {
+        "name": "Utwór zsynchronizowany"
+      }
+    },
+    "sensor": {
+      "part": {
+        "name": "Część",
+        "state": {
+          "calm": "Spokojnie",
+          "buildup": "Rozkręcanie",
+          "pause": "Pauza",
+          "drop": "Drop",
+          "groove": "Rytm"
+        }
+      },
+      "effect": {
+        "name": "Efekt",
+        "state_attributes": {
+          "palette": {
+            "name": "Paleta"
+          },
+          "character": {
+            "name": "Charakter"
+          }
+        }
+      },
+      "bpm": {
+        "name": "BPM"
+      },
+      "song_title": {
+        "name": "Tytuł utworu",
+        "state_attributes": {
+          "artist": {
+            "name": "Wykonawca"
+          },
+          "source": {
+            "name": "Źródło"
+          },
+          "position": {
+            "name": "Pozycja"
+          }
+        }
+      },
+      "song_status": {
+        "name": "Status utworu",
+        "state": {
+          "idle": "Bezczynny",
+          "searching": "Wyszukiwanie",
+          "downloading": "Pobieranie",
+          "analyzing": "Analiza",
+          "ready": "Gotowy",
+          "not_found": "Nie znaleziono",
+          "too_long": "Za długi",
+          "error": "Błąd"
+        }
+      },
+      "sync_confidence": {
+        "name": "Pewność synchronizacji"
+      }
+    }
+  }
+}

@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0b0d14">
+  <title>DropLight</title>
+  <link rel="icon" type="image/svg+xml" href="static/favicon.svg">
+  <link rel="stylesheet" href="static/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="static/favicon.svg" alt="" width="28" height="28">
+      <span>DropLight</span>
+    </div>
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="status" data-i18n="tab.status" role="tab">Na żywo</button>
+      <button class="tab" data-tab="settings" data-i18n="tab.settings" role="tab">Ustawienia</button>
+      <button class="tab" data-tab="effects" data-i18n="tab.effects" role="tab">Efekty</button>
+    </nav>
+    <div class="lang" role="group" aria-label="Language">
+      <button data-lang="pl" class="active">PL</button>
+      <button data-lang="en">EN</button>
+    </div>
+  </header>
+
+  <div id="conn-banner" class="banner hidden" data-i18n="conn.lost"></div>
+
+  <main>
+    <!-- LIVE STATUS -->
+    <section id="tab-status" class="tabpane active">
+      <div class="card power-card">
+        <button id="power" class="power off" aria-pressed="false">
+          <svg viewBox="0 0 24 24" width="44" height="44" aria-hidden="true"><path d="M12 3v9" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" fill="none"/></svg>
+        </button>
+        <div>
+          <div id="power-label" class="power-label" data-i18n="show.off"></div>
+          <div class="muted small" data-i18n="show.toggle_hint"></div>
+        </div>
+      </div>
+
+      <div class="card song-card">
+        <div class="label" data-i18n="song.title"></div>
+        <div id="song-title" class="song-title">—</div>
+        <div id="song-artist" class="song-artist muted"></div>
+        <div class="chips">
+          <span id="song-source" class="chip"></span>
+          <span id="song-status" class="chip"></span>
+          <span id="song-sync" class="chip"></span>
+        </div>
+        <div class="conf-row">
+          <span class="muted small" data-i18n="song.confidence"></span>
+          <div class="bar"><div id="song-conf" class="bar-fill conf"></div></div>
+          <span id="song-conf-txt" class="small mono">–</span>
+        </div>
+        <div class="muted small"><span data-i18n="song.position"></span>: <span id="song-pos" class="mono">–</span></div>
+      </div>
+
+      <div class="grid stats">
+        <div class="card stat"><div class="label" data-i18n="live.part"></div><div id="st-part" class="stat-val part">–</div></div>
+        <div class="card stat"><div class="label" data-i18n="live.bpm"></div><div id="st-bpm" class="stat-val mono">–</div></div>
+        <div class="card stat"><div class="label" data-i18n="live.effect"></div><div id="st-effect" class="stat-val">–</div></div>
+        <div class="card stat"><div class="label" data-i18n="live.palette"></div><div id="st-palette" class="stat-val">–</div></div>
+        <div class="card stat"><div class="label" data-i18n="live.character"></div><div id="st-char" class="stat-val">–</div></div>
+        <div class="card stat">
+          <div class="label" data-i18n="live.drop"></div>
+          <div class="bar"><div id="st-drop" class="bar-fill drop"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="label" data-i18n="live.level"></div>
+        <div class="meter"><div id="st-level" class="meter-fill"></div></div>
+      </div>
+
+      <div class="card">
+        <div class="label" data-i18n="live.preview"></div>
+        <div class="muted small" data-i18n="live.preview_hint"></div>
+        <div class="canvas-wrap"><canvas id="preview"></canvas></div>
+        <div id="no-geo" class="muted small hidden" data-i18n="live.no_geometry"></div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="tab-settings" class="tabpane">
+      <div class="card">
+        <h2 data-i18n="set.brightness"></h2>
+        <div class="slider-row">
+          <input type="range" id="brightness" min="0" max="255" step="1">
+          <span id="brightness-val" class="mono">–</span>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="set.outputs"></h2>
+        <p class="muted small" data-i18n="set.outputs_hint"></p>
+        <div id="outputs-list"></div>
+        <button id="add-output" class="btn ghost" data-i18n="set.out.add"></button>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="set.layout"></h2>
+        <p class="muted small" data-i18n="set.layout_hint"></p>
+        <div class="seg" id="layout-type">
+          <button data-type="strip" data-i18n="set.layout.strip"></button>
+          <button data-type="frame" data-i18n="set.layout.frame"></button>
+          <button data-type="groups" data-i18n="set.layout.groups"></button>
+        </div>
+        <div id="layout-strip" class="layout-pane">
+          <label class="field"><span data-i18n="set.strip.center"></span>
+            <input type="number" id="strip-center" min="0" max="1" step="0.01"></label>
+        </div>
+        <div id="layout-frame" class="layout-pane">
+          <div class="label" data-i18n="set.frame.corners"></div>
+          <div class="grid fields4">
+            <label class="field"><span data-i18n="set.frame.c0"></span><input type="number" min="0" step="1" data-corner="0"></label>
+            <label class="field"><span data-i18n="set.frame.c1"></span><input type="number" min="0" step="1" data-corner="1"></label>
+            <label class="field"><span data-i18n="set.frame.c2"></span><input type="number" min="0" step="1" data-corner="2"></label>
+            <label class="field"><span data-i18n="set.frame.c3"></span><input type="number" min="0" step="1" data-corner="3"></label>
+          </div>
+          <label class="field"><span data-i18n="set.frame.bottom_center"></span>
+            <input type="number" id="frame-bc" min="0" step="1"></label>
+        </div>
+        <div id="layout-groups" class="layout-pane">
+          <div id="groups-list"></div>
+          <button id="add-group" class="btn ghost" data-i18n="set.groups.add"></button>
+        </div>
+        <div class="test-box">
+          <button id="test-layout" class="btn" data-i18n="set.test"></button>
+          <p class="muted small" data-i18n="set.test_hint"></p>
+          <div id="test-msg" class="small ok-text"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="set.audio"></h2>
+        <label class="field"><span data-i18n="set.audio.device"></span>
+          <select id="audio-device"></select></label>
+        <label class="field"><span data-i18n="set.audio.gain"></span>
+          <input type="number" id="audio-gain" min="0" max="20" step="0.1"></label>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="set.show"></h2>
+        <div class="grid fields2">
+          <label class="field"><span data-i18n="set.show.rotate_bars"></span><input type="number" min="1" step="1" data-path="show.rotate_bars"></label>
+          <label class="field"><span data-i18n="set.show.buildup_bars"></span><input type="number" min="0" step="1" data-path="show.buildup_bars"></label>
+          <label class="field"><span data-i18n="set.show.silence_off_s"></span><input type="number" min="0" step="1" data-path="show.silence_off_s"></label>
+          <label class="field"><span data-i18n="set.show.fps"></span><input type="number" min="1" max="120" step="1" data-path="show.fps"></label>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="set.scenario"></h2>
+        <label class="switch-row"><span data-i18n="set.scenario.enabled"></span>
+          <input type="checkbox" class="switch" data-path="scenario.enabled"></label>
+        <label class="field"><span data-i18n="set.scenario.max_length"></span>
+          <input type="number" min="0" step="10" data-path="scenario.max_length_s"></label>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="set.language"></h2>
+        <select id="cfg-language">
+          <option value="pl">Polski</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+
+      <div class="savebar">
+        <div id="save-msg" class="small"></div>
+        <ul id="save-errors" class="errors"></ul>
+        <div class="row">
+          <button id="reload-config" class="btn ghost" data-i18n="set.reload"></button>
+          <button id="save-config" class="btn primary" data-i18n="set.save"></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- EFFECTS -->
+    <section id="tab-effects" class="tabpane">
+      <p class="muted small" data-i18n="eff.hint"></p>
+      <div id="effects-list"></div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div><strong>DropLight</strong> · <span data-i18n="footer.version"></span> <span id="version" class="mono">–</span> ·
+      <a href="https://opensource.org/license/mit" target="_blank" rel="noopener" data-i18n="footer.license"></a> ·
+      <a id="gh-link" target="_blank" rel="noopener">GitHub</a></div>
+    <div class="support">
+      <span class="muted small" data-i18n="footer.support"></span>
+      <a id="sup-buycoffee" class="btn support-btn" target="_blank" rel="noopener">☕ buycoffee.to</a>
+      <a id="sup-bmac" class="btn support-btn" target="_blank" rel="noopener">☕ Buy Me a Coffee</a>
+      <a id="sup-ghs" class="btn support-btn" target="_blank" rel="noopener">♥ GitHub Sponsors</a>
+    </div>
+  </footer>
+
+  <div id="toast" class="toast hidden"></div>
+
+  <script src="static/i18n.js"></script>
+  <script src="static/app.js"></script>
+</body>
+</html>
