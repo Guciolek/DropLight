@@ -280,6 +280,7 @@ class Engine:
                           "error": getattr(self.audio, "error", None)},
                 "n_leds": self.geo.n,
                 "version": __version__,
+                "brightness": int(self.cfg["show"]["brightness"]),
             }
 
     def frame_b64(self) -> str:
