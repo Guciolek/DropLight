@@ -1,0 +1,11 @@
+# Changelog
+
+## 0.1.0 — first public release
+- Song scenarios: full-track analysis (beats, bars, calm / build-up / pause / drop) synced to live audio; build-ups end exactly on the drop.
+- Song identification: Home Assistant media players, Spotify (own developer app), recognition by sound (AcoustID; Shazam optional, unofficial).
+- Audio for analysis: own files / Jellyfin / stream URLs, YouTube Music, YouTube, SoundCloud.
+- Live mode fallback: beat tracking + small AI model (GRU) for parts and drops.
+- 33 effects (22 drop, 7 calm, 4 build-up), chosen by sound character (bass / hi-hats / vocals); any layout: strip, frame, groups, several WLED devices.
+- Web panel (PL/EN): live status and LED preview, settings, effects with preview, layout test.
+- Home Assistant integration (HACS).
+- install.sh (Debian / Ubuntu / Raspberry Pi OS) and Docker.

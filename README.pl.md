@@ -60,6 +60,17 @@ DropLight potrzebuje dwóch rzeczy: informacji, **co** gra, i **dźwięku** tego
 Dźwięk jest kasowany zaraz po analizie; zostają tylko liczby. Szczegóły, zasady dopasowania oraz
 konfiguracja Spotify i rozpoznawania: [docs/sources.pl.md](docs/sources.pl.md).
 
+## Czym się różni od innych?
+
+| Projekt | Zna utwór z wyprzedzeniem | Dowolny utwór bez przygotowania | Sprzęt |
+|--|--|--|--|
+| **DropLight** | ✅ scenariusz z całego utworu, dopasowany do tego, co słychać | ✅ odtwarzacz w HA, Spotify albo rozpoznawanie po dźwięku | dowolny WLED |
+| LedFx, WLED AudioReactive, LedSync, WLED Audio Sync | ❌ tylko reakcja na bieżąco | ✅ | WLED i inne |
+| Philips Hue Sync, Govee, Nanoleaf (tryby muzyczne) | ❌ tylko reakcja na bieżąco | ✅ | ich własne lampy |
+| HA-liday Show, Lumora, xLights | ✅ | ❌ wgrywasz plik i układasz albo generujesz pokaz pod niego | WLED i inne |
+| SpotFX (Spotify + LedFx) | ✅ dopiero po jednym przesłuchaniu | ❌ reguły układane ręcznie | przez LedFx |
+| MaestroDMX | ❌ analiza na żywo | ✅ | reflektory DMX, urządzenie ok. 900 € |
+
 ## Sprzęt
 
 - **Diody:** dowolny sterownik WLED (polecam ESP32) z taśmą diod adresowalnych. DropLight wysyła klatki

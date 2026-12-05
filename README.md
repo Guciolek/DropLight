@@ -59,6 +59,17 @@ DropLight needs two things: **what** is playing, and the **audio** of that song 
 The audio is deleted right after the analysis; only the numbers are kept. Details, matching rules and the
 Spotify / recognition setup: [docs/sources.md](docs/sources.md).
 
+## How is it different?
+
+| Project | Knows the song ahead | Works with any song, no preparation | Hardware |
+|--|--|--|--|
+| **DropLight** | ✅ full-track scenario, synced to what it hears | ✅ HA player, Spotify or recognition by sound | any WLED |
+| LedFx, WLED AudioReactive, LedSync, WLED Audio Sync | ❌ live reaction only | ✅ | WLED and others |
+| Philips Hue Sync, Govee, Nanoleaf music modes | ❌ live reaction only | ✅ | their own lights |
+| HA-liday Show, Lumora, xLights | ✅ | ❌ you load a song file and design/generate a show for it | WLED and others |
+| SpotFX (Spotify + LedFx) | ✅ after the song was played once | ❌ rules are built by hand | via LedFx |
+| MaestroDMX | ❌ live analysis | ✅ | DMX fixtures, ~900 € device |
+
 ## Hardware
 
 - **LEDs:** any WLED controller (ESP32 recommended) with an addressable LED strip. DropLight sends frames with
