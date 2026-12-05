@@ -1,6 +1,5 @@
 # DropLight with Docker Compose:
-#   mkdir -p config && sudo chown 1000:1000 config    # the container runs as uid 1000
-#   docker compose up -d
+#   docker compose up -d      # the config folder is created and its permissions fixed automatically
 # Then open http://<this-machine>:8793/
 services:
   droplight:
@@ -14,8 +13,7 @@ services:
     # Sound input (USB microphone, sound card, HDMI grabber) from the host's ALSA devices.
     devices:
       - /dev/snd:/dev/snd
-    group_add:
-      - audio                       # if the host's audio group has another GID, put the number here
+    # (the sound devices' group is joined automatically, whatever its number on the host)
     volumes:
       - ./config:/config            # config.json + song-scenario cache
       # - /path/to/music:/music:ro  # optional: your music library, then add /music as a music folder in the panel

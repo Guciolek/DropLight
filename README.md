@@ -111,7 +111,6 @@ Requires Python 3.11+: Debian 12, Ubuntu 24.04, Raspberry Pi OS Bookworm or newe
 
 ```bash
 git clone https://github.com/Guciolek/DropLight && cd DropLight
-mkdir -p config && sudo chown 1000:1000 config
 docker compose up -d
 ```
 

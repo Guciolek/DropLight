@@ -1,6 +1,6 @@
 # DropLight engine: audio input -> light show on WLED (DDP).
 #   docker build -t droplight .
-#   mkdir -p config && sudo chown 1000:1000 config      # the container runs as uid 1000
+#   (the program runs as uid 1000; the config folder permissions are fixed automatically)
 #   docker run -d --name droplight --network host --device /dev/snd --group-add audio \
 #              -v "$PWD/config:/config" --restart unless-stopped droplight
 # or simply: docker compose up -d
@@ -33,7 +33,9 @@ RUN useradd --system --create-home --home-dir /home/droplight --uid 1000 --group
  && mkdir -p /config \
  && chown droplight:droplight /config
 
-USER droplight
+COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
+RUN chmod 755 /usr/local/bin/docker-entrypoint.sh
+# The entrypoint starts as root only to fix /config and sound-device permissions, then drops to uid 1000.
 WORKDIR /config
 VOLUME /config
 EXPOSE 8793
@@ -44,4 +46,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s \
 # HOME=/config keeps the song-scenario cache (~/.cache/droplight) and the Spotify login in the volume,
 # so they survive image updates.
 ENV HOME=/config
+ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["python", "-m", "droplight", "--config", "/config/config.json", "--port", "8793"]
