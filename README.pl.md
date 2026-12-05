@@ -31,7 +31,7 @@ klubowej rozpoznaje części utworu i dropy.
 - **Dowolny układ diod** — prosta taśma, ramka wokół telewizora albo kilka odcinków / lamp na jednym lub wielu
   sterownikach WLED. Efekty rysowane są na kształcie Twojego układu, więc wszystkie działają wszędzie.
 - **Panel w przeglądarce** po polsku i angielsku: podgląd diod na żywo, ustawienia, lista efektów, test układu.
-- **Integracja z Home Assistantem** (HACS): przekazuje DropLightowi, co grają Twoje odtwarzacze, i daje encje
+- **Integracja z Home Assistantem** (Marketplace / HACS): przekazuje DropLightowi, co grają Twoje odtwarzacze, i daje encje
   do włączania pokazu, ustawiania jasności i podglądu bieżącej części i utworu.
 - Działa też **bez Home Assistanta**: przez połączenie z kontem Spotify albo rozpoznawanie utworu po dźwięku.
 - Chodzi na **Raspberry Pi 4/5** albo dowolnym komputerze lub maszynie wirtualnej z Linuksem; skrypt
@@ -193,11 +193,16 @@ DropLight). Szczegóły: [docs/api.md](docs/api.md#learning-files).
 
 ## Home Assistant
 
-Integrację instaluje się przez [HACS](https://hacs.xyz):
+**Home Assistant 2026.11 lub nowszy** (wbudowany Marketplace):
 
-1. HACS → ⋮ (prawy górny róg) → **Custom repositories** → repozytorium `https://github.com/Guciolek/DropLight`,
-   typ **Integration** → **Add**.
-2. Znajdź **DropLight** w HACS, pobierz i uruchom ponownie Home Assistanta.
+1. **Ustawienia → Marketplace → Dodaj z linku** → `https://github.com/Guciolek/DropLight` (dopóki DropLight nie
+   trafi do katalogu; zgłoszenie czeka na przegląd).
+2. Wybierz **Zainstaluj** — od razu przejdziesz do ustawień (krok 3), bez ponownego uruchamiania.
+
+**Starszy Home Assistant** z [HACS](https://hacs.xyz): HACS → ⋮ (prawy górny róg) → **Custom repositories** →
+`https://github.com/Guciolek/DropLight`, typ **Integration** → **Add**, potem pobierz **DropLight** i uruchom
+ponownie Home Assistanta.
+
 3. **Ustawienia → Urządzenia oraz usługi → Dodaj integrację → DropLight**. Podaj adres komputera, na którym
    działa DropLight (np. `192.168.1.50`), i port `8793`.
 4. Otwórz **Konfiguruj** przy integracji i wybierz **odtwarzacze**, za którymi DropLight ma podążać. Jeśli

@@ -31,7 +31,7 @@ club music guesses the song parts and drops.
 - **Any layout** — a straight strip, a frame around a TV, or several pieces / lamps on one or more WLED
   controllers. Effects are drawn on the shape of your layout, so all of them work everywhere.
 - **Web panel** in English and Polish: live preview of your LEDs, settings, effect list, layout test.
-- **Home Assistant integration** (HACS): tells DropLight what your media players are playing, and gives you
+- **Home Assistant integration** (Marketplace / HACS): tells DropLight what your media players are playing, and gives you
   entities to switch the show on/off, set the brightness and see the current part and song.
 - Works **without Home Assistant** too: Spotify account link or recognition by sound.
 - Runs on a **Raspberry Pi 4/5** or any Linux PC / virtual machine; installer script and Docker image.
@@ -193,11 +193,16 @@ files can be used to retrain the AI model on your own room's sound. A retrained 
 
 ## Home Assistant
 
-The integration is installed with [HACS](https://hacs.xyz):
+**Home Assistant 2026.11 or newer** (built-in Marketplace):
 
-1. HACS → ⋮ (top right) → **Custom repositories** → repository `https://github.com/Guciolek/DropLight`, type
-   **Integration** → **Add**.
-2. Find **DropLight** in HACS, download it and restart Home Assistant.
+1. **Settings → Marketplace → Add from link** → `https://github.com/Guciolek/DropLight` (until DropLight is in the
+   catalog; the inclusion request is pending).
+2. Select **Install** — you land straight in the setup (step 3), no restart needed.
+
+**Older Home Assistant** with [HACS](https://hacs.xyz): HACS → ⋮ (top right) → **Custom repositories** →
+`https://github.com/Guciolek/DropLight`, type **Integration** → **Add**, then download **DropLight** and restart
+Home Assistant.
+
 3. **Settings → Devices & services → Add integration → DropLight**. Enter the host (address of the machine
    running DropLight, e.g. `192.168.1.50`) and port `8793`.
 4. Open the integration's **Configure** and choose the **media players** DropLight should follow. If several are
