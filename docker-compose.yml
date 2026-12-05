@@ -1,0 +1,24 @@
+# DropLight with Docker Compose:
+#   mkdir -p config && sudo chown 1000:1000 config    # the container runs as uid 1000
+#   docker compose up -d
+# Then open http://<this-machine>:8793/
+services:
+  droplight:
+    build: .
+    image: droplight:latest
+    container_name: droplight
+    restart: unless-stopped
+    # Host networking is recommended: DDP (UDP 4048) to WLED and the panel work without port mapping,
+    # and WLED devices are reachable by their LAN address.
+    network_mode: host
+    # Sound input (USB microphone, sound card, HDMI grabber) from the host's ALSA devices.
+    devices:
+      - /dev/snd:/dev/snd
+    group_add:
+      - audio                       # if the host's audio group has another GID, put the number here
+    volumes:
+      - ./config:/config            # config.json + song-scenario cache
+      # - /path/to/music:/music:ro  # optional: your music library, then add /music as a music folder in the panel
+    # Without host networking (e.g. Docker Desktop) remove network_mode and use instead:
+    # ports:
+    #   - "8793:8793"

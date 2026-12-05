@@ -1,49 +1,261 @@
 # DropLight
 
-Light show for addressable LEDs (WLED) that **knows the song**. It listens to an audio input, finds beats, bars
-and song parts (calm, buildup, pause, drop, groove) and plays programmed looks on the beat. When Home Assistant
-tells it which song is playing, DropLight finds the song on YouTube, analyses the whole track in the background
-and then hits drops and buildups *ahead of time*. Without a scenario it falls back to live analysis plus a small
-AI model (GRU) that recognises drops.
+**English** · [Polski](README.pl.md)
 
-*Pokaz świateł na diodach WLED, który „zna utwór” — opis po polsku: README.pl.md.*
+[![buycoffee.to](https://img.shields.io/badge/buycoffee.to-guciolek-ffbf00?logo=buymeacoffee&logoColor=black)](https://buycoffee.to/guciolek)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-guciolek-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/guciolek)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Guciolek-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Guciolek)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
+
+**A light show for your WLED LEDs that knows the song.**
+
+Most music-reactive lights only hear the last fraction of a second, so they react *after* the drop has
+already hit. DropLight finds out which song is playing, analyses the **whole track** in advance and builds a
+scenario: where the calm parts are, where the build-up starts and exactly when the drop lands. Then it lines
+the scenario up with what the microphone hears and plays the show **on time** — the build-up rises during the
+last bars and the drop hits together with the music, not after it.
+
+When the song is unknown, DropLight still works: it follows the beat live, and a small AI model trained on
+club music guesses the song parts and drops.
+
+![Live view](docs/img/live-en.png)
+
+## Features
+
+- **Song scenarios** — whole-track analysis (beats, bars, calm / build-up / pause / drop / groove), cached as a
+  few kB of numbers per song and lined up with the live input.
+- **Live fallback** — beat and bar tracking plus a small AI model (GRU) that spots drops in songs it has never
+  seen.
+- **33 effects** for drops, calm parts and build-ups, picked to match the sound (bass, hi-hats or vocals) and
+  changed every few bars. Any of them can be switched off. Full list: [docs/effects.md](docs/effects.md).
+- **Any layout** — a straight strip, a frame around a TV, or several pieces / lamps on one or more WLED
+  controllers. Effects are drawn on the shape of your layout, so all of them work everywhere.
+- **Web panel** in English and Polish: live preview of your LEDs, settings, effect list, layout test.
+- **Home Assistant integration** (HACS): tells DropLight what your media players are playing, and gives you
+  entities to switch the show on/off, set the brightness and see the current part and song.
+- Works **without Home Assistant** too: Spotify account link or recognition by sound.
+- Runs on a **Raspberry Pi 4/5** or any Linux PC / virtual machine; installer script and Docker image.
+
+## How it knows the song
+
+DropLight needs two things: **what** is playing, and the **audio** of that song for the analysis.
+
+**What is playing** (any of these):
+
+| Source | Notes |
+|---|---|
+| Home Assistant media player | the best option: works with anything HA sees — Spotify, Music Assistant, Sonos, AirPlay, smart TVs… |
+| Spotify | your own free Spotify developer app, linked in the panel; no Home Assistant needed |
+| Recognition by sound | for radio, vinyl or TV; AcoustID (official) or Shazam (unofficial, off by default) |
+| `POST /api/media` | from any script or app |
+
+**Where the audio for the analysis comes from** (tried in the order you choose):
+
+1. your own music files or a Jellyfin server (best quality, no terms-of-service issues),
+2. YouTube Music,
+3. YouTube,
+4. SoundCloud (many club remixes exist only there).
+
+The audio is deleted right after the analysis; only the numbers are kept. Details, matching rules and the
+Spotify / recognition setup: [docs/sources.md](docs/sources.md).
+
+## Hardware
+
+- **LEDs:** any WLED controller (ESP32 recommended) with an addressable LED strip. DropLight sends frames with
+  the DDP protocol (UDP port 4048), which WLED supports out of the box. Several controllers can be combined.
+- **Computer:** Raspberry Pi 4 or 5, or any Linux PC / VM (x86-64 or ARM64) with Python 3.11 or newer, in the
+  same network as the WLED controllers.
+- **Audio input** — DropLight has to hear the music:
+
+  | Input | Pros | Cons |
+  |---|---|---|
+  | USB microphone | cheap, works with any source | also hears the room (voices, noise); place it near a speaker |
+  | Line-in (USB sound card) | clean signal | needs an audio output to tap (amplifier, mixer, DAC) |
+  | HDMI audio grabber / extractor | clean signal from a TV, console or streaming box | adds some delay; TV sound processing may flatten the dynamics |
+
+  Choose the input in **Settings → Sound**.
 
 ## Quick start
 
+### Installer (Debian, Ubuntu, Raspberry Pi OS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Guciolek/DropLight/main/install.sh | sudo bash
+```
+
+or, from a copy of this repository: `sudo ./install.sh`. The installer adds the system packages, puts DropLight
+in `/opt/droplight`, creates the `droplight` service user (member of the `audio` group), the config file
+`/etc/droplight/config.json` and the `droplight` systemd service, starts it and prints the panel address,
+for example `http://192.168.1.50:8793/`.
+
+- Run it again to update; your configuration is kept.
+- Options: `--port N`, `--recognition` (recognition-by-sound extras), `--no-scenario`, `--no-start`,
+  `--source <path or git URL>`. Help: `bash install.sh --help`.
+- Remove: `sudo bash install.sh --uninstall` (add `--purge` to also delete the config and the song cache).
+- Logs: `journalctl -u droplight -f`.
+
+Requires Python 3.11+: Debian 12, Ubuntu 24.04, Raspberry Pi OS Bookworm or newer.
+
+### Docker
+
+```bash
+git clone https://github.com/Guciolek/DropLight && cd DropLight
+mkdir -p config && sudo chown 1000:1000 config
+docker compose up -d
+```
+
+The compose file uses host networking (the easiest way to reach WLED), passes `/dev/snd` for the audio input
+and keeps the config and song cache in `./config`. Then open `http://<machine-ip>:8793/`.
+
+### Python (for development)
+
 ```bash
 python3 -m venv .venv && . .venv/bin/activate
-pip install -e ".[scenario]"          # scenario = librosa + yt-dlp + soundfile (song analysis)
-python -m droplight --config ~/.config/droplight/config.json --port 8793
-```
-
-The first run creates a default config. Open `http://<host>:8793/` for the panel, or edit the config
-(`outputs`, `layout`) and `PUT` it to `/api/config` — changes apply without a restart.
-The ffmpeg binary (for decoding downloaded audio) is taken from `PATH` or `$DROPLIGHT_FFMPEG`.
-
-## Layouts
-
-- `strip` — a straight horizontal strip (`center` 0..1)
-- `frame` — a frame around a TV: `corners` = LED indices (left-bottom, left-top, right-top, right-bottom),
-  `bottom_center` = LED index in the middle of the bottom edge
-- `groups` — several segments / lamps across one or more outputs; roles `left/right/top/bottom/center/any`,
-  `vertical`, `reverse`
-
-Effects use only geometry arrays (`P`, `U`, `H`, `SIDE`, `CORNERS`, `SEG`), so all 33 looks work on every layout.
-
-## REST API
-
-`GET /api/state`, `POST /api/on|off`, `GET|PUT /api/config`, `GET /api/effects`, `POST /api/effects/{id}`,
-`POST /api/preview`, `POST /api/test_layout`, `GET /api/geometry`, `GET /api/frame`, `GET /api/audio_devices`,
-`POST /api/brightness`, `POST /api/media`, `GET /api/health`.
-
-## Tests
-
-```bash
 pip install -e ".[scenario,test]"
-pytest                                    # uses a synthetic track
-DROPLIGHT_TEST_AUDIO=recording.flac pytest  # or the first 120 s of a real 44.1 kHz recording
+python -m droplight --config ~/.config/droplight/config.json --port 8793
+pytest -q                      # tests use a synthetic track
 ```
+
+Needs `ffmpeg` and the PortAudio library (`portaudio19-dev`) on the system. The panel can be developed without
+the engine: `python droplight/web/dev/mock_server.py` serves it with fake data.
+
+## First setup in the panel
+
+Open `http://<machine-ip>:8793/` and go to **Settings**.
+
+![Settings](docs/img/settings-en.png)
+
+1. **LED controllers (WLED)** — enter the IP address of your WLED controller (e.g. `192.168.1.60`), keep port
+   `4048` and enter the **number of LEDs**. Several controllers? Add them all; their LEDs are numbered one after
+   another. *First LED on controller* skips LEDs at the start of a strip.
+2. **LED layout** — tell DropLight how the LEDs are placed:
+   - **Straight strip** — one strip, e.g. along a shelf. *Strip center* says where its middle is
+     (0.5 = halfway).
+   - **Frame around TV** — a strip going round a TV or a mirror. Enter the LED numbers at the four corners
+     (bottom left, top left, top right, bottom right) and the LED in the middle of the bottom edge. The strip may
+     start anywhere and run in either direction.
+   - **Several pieces / lamps** — separate pieces, e.g. two lamps by the sofa and a strip behind the TV. For each
+     piece set the controller, the LED range, its place (left, right, top, bottom, centre), whether it stands
+     upright, and whether it runs the other way.
+3. **Save settings**, press **Test layout** and watch the LEDs: the corners (or strip ends / piece centres)
+   light up one by one in the order above, then a light runs along the LEDs. If the order or direction is wrong,
+   correct the LED numbers.
+4. **Sound** — choose the audio input (USB microphone, sound card, HDMI grabber). Play some music and check that
+   the **Input level** bar on the **Live** tab moves. If it hardly moves, raise **Gain**.
+5. **Brightness** — the slider at the top. Also set WLED's own current limiter (WLED → Config → LED Preferences)
+   to match your power supply; it protects the hardware whatever DropLight sends.
+6. Back on **Live**, press the big button to switch the show on.
+
+Optional: **Music sources** (your music folders, Jellyfin, Spotify, recognition by sound) — see
+[docs/sources.md](docs/sources.md). In the **Effects** tab you can preview each effect on your LEDs and switch
+off the ones you do not like.
+
+## Home Assistant
+
+The integration is installed with [HACS](https://hacs.xyz):
+
+1. HACS → ⋮ (top right) → **Custom repositories** → repository `https://github.com/Guciolek/DropLight`, type
+   **Integration** → **Add**.
+2. Find **DropLight** in HACS, download it and restart Home Assistant.
+3. **Settings → Devices & services → Add integration → DropLight**. Enter the host (address of the machine
+   running DropLight, e.g. `192.168.1.50`) and port `8793`.
+4. Open the integration's **Configure** and choose the **media players** DropLight should follow. If several are
+   selected, the one that is playing wins.
+
+From now on the title, artist, length and position of the playing song go to DropLight, which prepares the
+scenario by itself.
+
+Entities:
+
+| Entity | What it does |
+|---|---|
+| `switch` Show | show on / off |
+| `number` Brightness | 0–255 |
+| `button` Test layout | runs the layout test |
+| `sensor` Part | calm / build-up / pause / drop / groove |
+| `sensor` Effect | current effect (attributes: palette, character) |
+| `sensor` BPM | tempo |
+| `sensor` Song title | attributes: artist, source, position |
+| `sensor` Song status | idle / searching / downloading / analysing / ready / not found / too long / error |
+| `sensor` Sync confidence | how well the scenario matches what the input hears |
+| `binary_sensor` Song synced | on while the show follows the song scenario |
+
+Tip: an automation that turns the **Show** switch on when the TV starts playing and off when it stops.
+
+## Effects
+
+33 effects: **22 for drops** (waves, chases, corner hops, comets, strobes, spirals…), **7 for calm parts**
+(colour drift, aurora, twinkle, breathing…) and **4 for build-ups** (chase, rising bar, vortex, narrowing),
+which speed up and peak exactly on the drop. The full table with descriptions is in
+[docs/effects.md](docs/effects.md).
+
+![Effects](docs/img/effects-en.png)
+
+## API
+
+Everything the panel does is available as a JSON REST API on port 8793 — see [docs/api.md](docs/api.md).
+
+## Troubleshooting
+
+**The input level does not move**
+- Check that the right device is selected in **Settings → Sound**; `arecord -l` lists the sound cards.
+- The service user must be in the `audio` group (the installer does this; with Docker: `--device /dev/snd`
+  and `--group-add audio`).
+- Another program may be holding the sound card. Raise **Gain** for quiet line inputs.
+
+**The LEDs stay dark**
+- Is the WLED controller reachable? Open its address in a browser on the same network.
+- Is the show switched on (Live tab) and the brightness above 0? Is WLED itself switched on?
+- DDP must reach UDP port 4048 of the controller — no firewall in between; with Docker use host networking.
+- Run **Test layout**: if nothing lights up, the IP address or the number of LEDs is wrong.
+- Dim or flickering colours at full brightness come from WLED's current limiter or a weak power supply.
+
+**The lights are late**
+- An HDMI grabber or a TV with sound processing adds delay; a microphone near the speaker or line-in is quicker.
+- Use a wired connection for the DropLight machine if you can, and a good Wi-Fi signal for the WLED controller.
+- WLED effects or sync features running at the same time can fight with DropLight; turn them off.
+
+**"Not found" — the song gets no scenario**
+- Look at the song status on the Live tab. *Not found*: no matching audio was found — add your own files or
+  another source in **Music sources**. *Too long*: over the limit (20 minutes by default, so DJ mixes are
+  skipped).
+- Remixes, live and extended versions only match the same version; otherwise DropLight stays with the live
+  analysis.
+- YouTube sometimes blocks downloads; running the installer again updates `yt-dlp`.
+- Logs: `journalctl -u droplight -n 100` (or `docker logs droplight`).
+
+## Legal note
+
+- Downloading audio from **YouTube** or **SoundCloud** is against their terms of service. Using those sources is
+  your choice and your responsibility; you can turn them off in **Settings → Music sources**. Your own files and
+  Jellyfin need no download.
+- Downloaded audio is **deleted right after the analysis**. Only the analysis results (numbers) are kept in the
+  cache.
+- **Spotify** is used only to read what is playing, through your own developer app. No Spotify audio is
+  accessed.
+- Recognition through **Shazam** uses an unofficial API and is **off by default**; it may stop working at any
+  time and may break Shazam / Apple terms.
+
+## Support
+
+DropLight is free. If it makes your evenings brighter, you can buy me a coffee:
+
+- [buycoffee.to/guciolek](https://buycoffee.to/guciolek)
+- [buymeacoffee.com/guciolek](https://buymeacoffee.com/guciolek)
+- [GitHub Sponsors](https://github.com/sponsors/Guciolek)
+
+Bug reports and ideas: [GitHub issues](https://github.com/Guciolek/DropLight/issues).
+
+## Credits
+
+Built on great open-source work: [WLED](https://kno.wled.ge), [aubio](https://aubio.org) (through the
+`aubio-ledfx` build from the [LedFx](https://www.ledfx.app) project), [librosa](https://librosa.org),
+[NumPy](https://numpy.org), [aiohttp](https://docs.aiohttp.org),
+[python-sounddevice](https://python-sounddevice.readthedocs.io) / PortAudio, [FFmpeg](https://ffmpeg.org),
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), [ytmusicapi](https://github.com/sigma67/ytmusicapi),
+[Mutagen](https://mutagen.readthedocs.io), [AcoustID / Chromaprint](https://acoustid.org) and
+[shazamio](https://github.com/shazamio/ShazamIO).
 
 ## License
 
-MIT © 2026 Krystian Gutowski
+[MIT](LICENSE) © 2026 Krystian Gutowski

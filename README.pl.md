@@ -1,0 +1,263 @@
+# DropLight
+
+[English](README.md) · **Polski**
+
+[![buycoffee.to](https://img.shields.io/badge/buycoffee.to-guciolek-ffbf00?logo=buymeacoffee&logoColor=black)](https://buycoffee.to/guciolek)
+[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-guciolek-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/guciolek)
+[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Guciolek-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Guciolek)
+![Licencja: MIT](https://img.shields.io/badge/licencja-MIT-blue)
+
+**Pokaz świateł na diodach WLED, który zna utwór.**
+
+Zwykłe światła „pod muzykę” słyszą tylko ostatni ułamek sekundy, więc reagują dopiero *po* tym, jak drop już
+uderzył. DropLight sprawdza, jaki utwór gra, z wyprzedzeniem analizuje **cały utwór** i układa scenariusz:
+gdzie są spokojne fragmenty, gdzie zaczyna się rozkręcanie i dokładnie kiedy wchodzi drop. Potem dopasowuje
+scenariusz do tego, co słyszy mikrofon, i gra pokaz **na czas** — rozkręcanie narasta w ostatnich taktach,
+a drop uderza razem z muzyką, a nie po niej.
+
+Gdy utwór jest nieznany, DropLight też działa: śledzi rytm na żywo, a mały model AI wyuczony na muzyce
+klubowej rozpoznaje części utworu i dropy.
+
+![Widok na żywo](docs/img/live-pl.png)
+
+## Co potrafi
+
+- **Scenariusze utworów** — analiza całego utworu (bity, takty, spokojnie / rozkręcanie / pauza / drop / rytm),
+  zapisywana jako kilka kB liczb na utwór i dopasowywana do dźwięku na żywo.
+- **Tryb na żywo** — śledzenie bitów i taktów oraz mały model AI (GRU), który wyczuwa dropy także w utworach,
+  których nigdy nie słyszał.
+- **33 efekty** na dropy, spokojne fragmenty i rozkręcanie, dobierane do brzmienia (bas, talerze albo wokal)
+  i zmieniane co kilka taktów. Każdy można wyłączyć. Pełna lista: [docs/effects.md](docs/effects.md).
+- **Dowolny układ diod** — prosta taśma, ramka wokół telewizora albo kilka odcinków / lamp na jednym lub wielu
+  sterownikach WLED. Efekty rysowane są na kształcie Twojego układu, więc wszystkie działają wszędzie.
+- **Panel w przeglądarce** po polsku i angielsku: podgląd diod na żywo, ustawienia, lista efektów, test układu.
+- **Integracja z Home Assistantem** (HACS): przekazuje DropLightowi, co grają Twoje odtwarzacze, i daje encje
+  do włączania pokazu, ustawiania jasności i podglądu bieżącej części i utworu.
+- Działa też **bez Home Assistanta**: przez połączenie z kontem Spotify albo rozpoznawanie utworu po dźwięku.
+- Chodzi na **Raspberry Pi 4/5** albo dowolnym komputerze lub maszynie wirtualnej z Linuksem; skrypt
+  instalacyjny i obraz Dockera.
+
+## Skąd wie, co gra
+
+DropLight potrzebuje dwóch rzeczy: informacji, **co** gra, i **dźwięku** tego utworu do analizy.
+
+**Co gra** (wystarczy jedno):
+
+| Źródło | Uwagi |
+|---|---|
+| Odtwarzacz w Home Assistancie | najlepsza droga: działa ze wszystkim, co widzi HA — Spotify, Music Assistant, Sonos, AirPlay, telewizory… |
+| Spotify | własna, darmowa aplikacja deweloperska Spotify, łączona w panelu; bez Home Assistanta |
+| Rozpoznawanie po dźwięku | do radia, winyli czy telewizji; AcoustID (oficjalne) albo Shazam (nieoficjalny, domyślnie wyłączony) |
+| `POST /api/media` | z dowolnego skryptu lub programu |
+
+**Skąd dźwięk do analizy** (w kolejności, którą ustawisz):
+
+1. Twoje pliki z muzyką albo serwer Jellyfin (najlepsza jakość, bez kłopotów z regulaminami),
+2. YouTube Music,
+3. YouTube,
+4. SoundCloud (wiele klubowych remiksów jest tylko tam).
+
+Dźwięk jest kasowany zaraz po analizie; zostają tylko liczby. Szczegóły, zasady dopasowania oraz
+konfiguracja Spotify i rozpoznawania: [docs/sources.pl.md](docs/sources.pl.md).
+
+## Sprzęt
+
+- **Diody:** dowolny sterownik WLED (polecam ESP32) z taśmą diod adresowalnych. DropLight wysyła klatki
+  protokołem DDP (UDP, port 4048), który WLED obsługuje od razu. Można łączyć kilka sterowników.
+- **Komputer:** Raspberry Pi 4 lub 5 albo dowolny komputer / maszyna wirtualna z Linuksem (x86-64 lub ARM64)
+  i Pythonem 3.11 lub nowszym, w tej samej sieci co sterowniki WLED.
+- **Wejście dźwięku** — DropLight musi słyszeć muzykę:
+
+  | Wejście | Zalety | Wady |
+  |---|---|---|
+  | Mikrofon USB | tani, działa z każdym źródłem | słyszy też pokój (rozmowy, hałas); postaw go blisko głośnika |
+  | Wejście liniowe (karta dźwiękowa USB) | czysty sygnał | trzeba mieć skąd go wziąć (wzmacniacz, mikser, przetwornik) |
+  | Przechwytywacz dźwięku z HDMI | czysty sygnał z telewizora, konsoli czy przystawki | dodaje trochę opóźnienia; telewizor może spłaszczyć dynamikę |
+
+  Wejście wybierasz w **Ustawienia → Dźwięk**.
+
+## Szybki start
+
+### Skrypt instalacyjny (Debian, Ubuntu, Raspberry Pi OS)
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/Guciolek/DropLight/main/install.sh | sudo bash
+```
+
+albo z kopii tego repozytorium: `sudo ./install.sh`. Skrypt instaluje potrzebne pakiety systemowe, umieszcza
+DropLight w `/opt/droplight`, zakłada użytkownika usługi `droplight` (w grupie `audio`), plik ustawień
+`/etc/droplight/config.json` i usługę systemd `droplight`, uruchamia ją i wypisuje adres panelu,
+np. `http://192.168.1.50:8793/`.
+
+- Uruchom go ponownie, żeby zaktualizować; ustawienia zostają.
+- Opcje: `--port N`, `--recognition` (dodatki do rozpoznawania po dźwięku), `--no-scenario`, `--no-start`,
+  `--source <ścieżka albo adres git>`. Pomoc: `bash install.sh --help`.
+- Usuwanie: `sudo bash install.sh --uninstall` (z `--purge` usuwa też ustawienia i zapisane scenariusze).
+- Dziennik: `journalctl -u droplight -f`.
+
+Wymaga Pythona 3.11+: Debian 12, Ubuntu 24.04, Raspberry Pi OS Bookworm lub nowsze.
+
+### Docker
+
+```bash
+git clone https://github.com/Guciolek/DropLight && cd DropLight
+mkdir -p config && sudo chown 1000:1000 config
+docker compose up -d
+```
+
+Plik compose używa sieci hosta (najprostszy dostęp do WLED), przekazuje `/dev/snd` jako wejście dźwięku
+i trzyma ustawienia oraz scenariusze w `./config`. Potem otwórz `http://<adres-komputera>:8793/`.
+
+### Python (dla programistów)
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[scenario,test]"
+python -m droplight --config ~/.config/droplight/config.json --port 8793
+pytest -q                      # testy używają sztucznego nagrania
+```
+
+W systemie potrzebne są `ffmpeg` i biblioteka PortAudio (`portaudio19-dev`). Panel można rozwijać bez
+silnika: `python droplight/web/dev/mock_server.py` serwuje go z udawanymi danymi.
+
+## Pierwsze ustawienia w panelu
+
+Otwórz `http://<adres-komputera>:8793/` i przejdź do zakładki **Ustawienia**.
+
+![Ustawienia](docs/img/settings-pl.png)
+
+1. **Sterowniki diod (WLED)** — wpisz adres IP sterownika WLED (np. `192.168.1.60`), zostaw port `4048`
+   i podaj **liczbę diod**. Masz kilka sterowników? Dodaj wszystkie; ich diody są liczone po kolei.
+   *Pierwsza dioda w sterowniku* pozwala pominąć diody na początku taśmy.
+2. **Układ diod** — powiedz DropLightowi, jak leżą diody:
+   - **Prosta taśma** — jedna taśma, np. wzdłuż półki. *Środek taśmy* mówi, gdzie jest jej środek
+     (0,5 = w połowie).
+   - **Ramka wokół TV** — taśma dookoła telewizora albo lustra. Wpisz numery diod w czterech rogach (lewy dół,
+     lewa góra, prawa góra, prawy dół) i numer diody na środku dolnej krawędzi. Taśma może zaczynać się
+     w dowolnym miejscu i biec w dowolną stronę.
+   - **Kilka odcinków / lamp** — osobne kawałki, np. dwie lampy przy kanapie i taśma za telewizorem. Dla każdego
+     ustaw sterownik, zakres diod, miejsce (lewo, prawo, góra, dół, środek), czy stoi pionowo i czy biegnie
+     w odwrotną stronę.
+3. **Zapisz ustawienia**, naciśnij **Sprawdź układ** i patrz na diody: rogi (albo końce taśmy / środki odcinków)
+   zapalają się po kolei w powyższej kolejności, a potem światełko biegnie wzdłuż diod. Jeśli kolejność albo
+   kierunek się nie zgadza, popraw numery diod.
+4. **Dźwięk** — wybierz wejście (mikrofon USB, karta dźwiękowa, przechwytywacz HDMI). Puść muzykę i sprawdź,
+   czy pasek **Głośność wejścia** w zakładce **Na żywo** się rusza. Jeśli ledwo drga, zwiększ **Wzmocnienie**.
+5. **Jasność** — suwak na górze. Ustaw też ogranicznik prądu w samym WLED (WLED → Config → LED Preferences)
+   zgodnie z zasilaczem; chroni sprzęt bez względu na to, co wysyła DropLight.
+6. Wróć do zakładki **Na żywo** i naciśnij duży przycisk, żeby włączyć pokaz.
+
+Dodatkowo: **Źródła muzyki** (foldery z muzyką, Jellyfin, Spotify, rozpoznawanie po dźwięku) — zobacz
+[docs/sources.pl.md](docs/sources.pl.md). W zakładce **Efekty** obejrzysz każdy efekt na swoich diodach
+i wyłączysz te, które Ci się nie podobają.
+
+## Home Assistant
+
+Integrację instaluje się przez [HACS](https://hacs.xyz):
+
+1. HACS → ⋮ (prawy górny róg) → **Custom repositories** → repozytorium `https://github.com/Guciolek/DropLight`,
+   typ **Integration** → **Add**.
+2. Znajdź **DropLight** w HACS, pobierz i uruchom ponownie Home Assistanta.
+3. **Ustawienia → Urządzenia oraz usługi → Dodaj integrację → DropLight**. Podaj adres komputera, na którym
+   działa DropLight (np. `192.168.1.50`), i port `8793`.
+4. Otwórz **Konfiguruj** przy integracji i wybierz **odtwarzacze**, za którymi DropLight ma podążać. Jeśli
+   wybierzesz kilka, wygrywa ten, który akurat gra.
+
+Od tej chwili tytuł, wykonawca, długość i pozycja granego utworu trafiają do DropLighta, który sam
+przygotowuje scenariusz.
+
+Encje:
+
+| Encja | Do czego służy |
+|---|---|
+| `switch` Pokaz | włączanie / wyłączanie pokazu |
+| `number` Jasność | 0–255 |
+| `button` Test układu | uruchamia test układu |
+| `sensor` Część | spokojnie / rozkręcanie / pauza / drop / rytm |
+| `sensor` Efekt | bieżący efekt (atrybuty: paleta, charakter) |
+| `sensor` BPM | tempo |
+| `sensor` Tytuł utworu | atrybuty: wykonawca, źródło, pozycja |
+| `sensor` Status utworu | bezczynny / wyszukiwanie / pobieranie / analiza / gotowy / nie znaleziono / za długi / błąd |
+| `sensor` Pewność synchronizacji | jak dobrze scenariusz pasuje do tego, co słychać |
+| `binary_sensor` Utwór zsynchronizowany | włączony, gdy pokaz idzie według scenariusza utworu |
+
+Podpowiedź: automatyzacja, która włącza **Pokaz**, gdy telewizor zaczyna grać, i wyłącza, gdy przestaje.
+
+## Efekty
+
+33 efekty: **22 na dropy** (fale, pościgi, rogi po kolei, komety, błyski, spirale…), **7 na spokojne
+fragmenty** (przejazd kolorów, zorza, gwiazdki, oddech…) i **4 na rozkręcanie** (pościg, słupek, wir,
+zwężanie), które przyspieszają i kończą się dokładnie na dropie. Pełna tabela z opisami:
+[docs/effects.md](docs/effects.md).
+
+![Efekty](docs/img/effects-pl.png)
+
+## API
+
+Wszystko, co robi panel, jest dostępne przez API REST (JSON) na porcie 8793 — opis w [docs/api.md](docs/api.md)
+(po angielsku).
+
+## Gdy coś nie działa
+
+**Pasek głośności wejścia stoi w miejscu**
+- Sprawdź, czy w **Ustawienia → Dźwięk** wybrane jest właściwe wejście; `arecord -l` pokazuje karty dźwiękowe.
+- Użytkownik usługi musi być w grupie `audio` (skrypt instalacyjny to robi; w Dockerze: `--device /dev/snd`
+  i `--group-add audio`).
+- Kartę dźwiękową może trzymać inny program. Przy cichym wejściu liniowym zwiększ **Wzmocnienie**.
+
+**Diody nie świecą**
+- Czy sterownik WLED odpowiada? Otwórz jego adres w przeglądarce w tej samej sieci.
+- Czy pokaz jest włączony (zakładka Na żywo), a jasność większa od zera? Czy sam WLED jest włączony?
+- Pakiety DDP muszą dojść do portu UDP 4048 sterownika — bez zapory po drodze; w Dockerze używaj sieci hosta.
+- Uruchom **Sprawdź układ**: jeśli nic się nie zapala, zły jest adres IP albo liczba diod.
+- Przygaszone albo migające kolory przy pełnej jasności to ogranicznik prądu w WLED albo za słaby zasilacz.
+
+**Światła się spóźniają**
+- Przechwytywacz HDMI albo telewizor z obróbką dźwięku dodają opóźnienie; mikrofon przy głośniku albo wejście
+  liniowe są szybsze.
+- Jeśli możesz, podłącz komputer z DropLightem kablem, a sterownikowi WLED zapewnij dobry zasięg Wi-Fi.
+- Efekty albo synchronizacja włączone w samym WLED mogą przeszkadzać DropLightowi; wyłącz je.
+
+**„Nie znaleziono” — utwór nie dostaje scenariusza**
+- Sprawdź stan utworu w zakładce Na żywo. *Nie znaleziono*: nie udało się znaleźć pasującego dźwięku — dodaj
+  własne pliki albo inne źródło w **Źródłach muzyki**. *Za długi*: ponad limit (domyślnie 20 minut, więc sety
+  DJ-skie są pomijane).
+- Remiksy, wersje koncertowe i rozszerzone pasują tylko do tej samej wersji; w innym wypadku DropLight zostaje
+  przy analizie na żywo.
+- YouTube czasem blokuje pobieranie; ponowne uruchomienie skryptu instalacyjnego aktualizuje `yt-dlp`.
+- Dziennik: `journalctl -u droplight -n 100` (albo `docker logs droplight`).
+
+## Uwagi prawne
+
+- Pobieranie dźwięku z **YouTube** i **SoundCloud** jest niezgodne z ich regulaminami. Korzystanie z tych źródeł
+  to Twój wybór i Twoja odpowiedzialność; możesz je wyłączyć w **Ustawienia → Źródła muzyki**. Twoje pliki
+  i Jellyfin nie wymagają pobierania.
+- Pobrany dźwięk jest **kasowany zaraz po analizie**. W pamięci podręcznej zostają tylko wyniki analizy (liczby).
+- **Spotify** służy wyłącznie do odczytu, co gra, przez Twoją własną aplikację deweloperską. DropLight nie
+  sięga po dźwięk ze Spotify.
+- Rozpoznawanie przez **Shazam** korzysta z nieoficjalnego dostępu i jest **domyślnie wyłączone**; może w każdej
+  chwili przestać działać i może naruszać regulaminy Shazam / Apple.
+
+## Wsparcie
+
+DropLight jest darmowy. Jeśli umila Ci wieczory, możesz postawić mi kawę:
+
+- [buycoffee.to/guciolek](https://buycoffee.to/guciolek)
+- [buymeacoffee.com/guciolek](https://buymeacoffee.com/guciolek)
+- [GitHub Sponsors](https://github.com/sponsors/Guciolek)
+
+Błędy i pomysły: [zgłoszenia na GitHubie](https://github.com/Guciolek/DropLight/issues).
+
+## Podziękowania
+
+DropLight stoi na świetnych otwartych projektach: [WLED](https://kno.wled.ge), [aubio](https://aubio.org)
+(w wydaniu `aubio-ledfx` z projektu [LedFx](https://www.ledfx.app)), [librosa](https://librosa.org),
+[NumPy](https://numpy.org), [aiohttp](https://docs.aiohttp.org),
+[python-sounddevice](https://python-sounddevice.readthedocs.io) / PortAudio, [FFmpeg](https://ffmpeg.org),
+[yt-dlp](https://github.com/yt-dlp/yt-dlp), [ytmusicapi](https://github.com/sigma67/ytmusicapi),
+[Mutagen](https://mutagen.readthedocs.io), [AcoustID / Chromaprint](https://acoustid.org)
+i [shazamio](https://github.com/shazamio/ShazamIO).
+
+## Licencja
+
+[MIT](LICENSE) © 2026 Krystian Gutowski

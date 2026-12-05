@@ -41,7 +41,12 @@ CONFIG = {
     },
     "show": {"enabled": False, "brightness": 200, "fps": 40, "disabled_effects": ["sparkle"], "palettes": "all",
              "rotate_bars": 8, "buildup_bars": 4, "silence_off_s": 30},
-    "scenario": {"enabled": True, "max_length_s": 1200, "cache_dir": "~/.cache/droplight/scenarios"},
+    "scenario": {"enabled": True, "max_length_s": 1200, "cache_dir": "~/.cache/droplight/scenarios",
+                 "providers": ["local", "ytmusic", "youtube", "soundcloud"], "prefer_local": True,
+                 "library_dirs": [], "jellyfin": {"url": "", "api_key": ""}},
+    "spotify": {"client_id": "", "poll_s": 3},
+    "recognition": {"enabled": False, "acoustid_key": "", "shazam": False, "interval_s": 60, "clip_s": 10,
+                    "idle_s": 15},
     "api": {"port": 8793},
 }
 
@@ -111,6 +116,25 @@ def geometry() -> dict:
     return {"n": n, "xy": xy, "corners": corners}
 
 
+# fake Spotify link state (no network; "callback" with any URL containing code= connects)
+SPOTIFY = {"connected": False, "last_error": None, "last_poll": None}
+SPOTIFY_REDIRECT = "http://127.0.0.1:8899/callback"
+
+
+def spotify_status() -> dict:
+    cid = CONFIG.get("spotify", {}).get("client_id", "")
+    return {"configured": bool(cid), "connected": SPOTIFY["connected"], "redirect_uri": SPOTIFY_REDIRECT,
+            "last_error": SPOTIFY["last_error"], "last_poll": SPOTIFY["last_poll"], "client_id": cid}
+
+
+def recognition_status() -> dict:
+    rc = CONFIG.get("recognition", {})
+    return {"enabled": bool(rc.get("enabled")),
+            "recognizers": [{"name": "acoustid", "official": True, "available": bool(rc.get("acoustid_key"))},
+                            {"name": "shazam", "official": False, "available": bool(rc.get("shazam"))}],
+            "last_attempt": None, "last_error": None, "last_result": None}
+
+
 def state() -> dict:
     t = time.time() - T0
     k = int(t // 6)
@@ -127,7 +151,12 @@ def state() -> dict:
         "ai_drop": (math.sin(t / 3) + 1) / 2,
         "song": {"title": "Example Song", "artist": "Demo Artist", "source": source,
                  "synced": source == "scenario" and (k % 2 == 0), "confidence": 0.82 if source == "scenario" else 0.0,
-                 "position": t % 240, "status": status},
+                 "position": t % 240, "status": status,
+                 "match": {"provider": "ytmusic", "id": "demo123", "title": "Example Song", "artist": "Demo Artist",
+                           "duration": 240.0, "score": 0.93} if status == "ready" else None,
+                 "identified_by": "home_assistant"},
+        "sources": {"spotify": SPOTIFY["connected"], "recognition": CONFIG.get("recognition", {}).get("enabled", False),
+                    "listening": False},
         "version": VERSION,
     }
 
@@ -234,6 +263,10 @@ class Handler(BaseHTTPRequestHandler):
                                    {"id": "hw:1", "name": "Line In", "inputs": 1}])
             if path == "/api/health":
                 return self._json({"ok": True})
+            if path == "/api/spotify/status":
+                return self._json(spotify_status())
+            if path == "/api/recognition/status":
+                return self._json(recognition_status())
             # serve other panel files directly at / too
             if not path.startswith("/api/"):
                 return self._static(path.lstrip("/"))
@@ -268,6 +301,23 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"ok": True})
             if path == "/api/media":
                 return self._json({"ok": True})
+            if path == "/api/spotify/auth_url":
+                cid = body.get("client_id")
+                if isinstance(cid, str) and cid.strip():
+                    CONFIG.setdefault("spotify", {"client_id": "", "poll_s": 3})["client_id"] = cid.strip()
+                if not CONFIG.get("spotify", {}).get("client_id"):
+                    return self._json({"ok": False, "errors": ["Spotify client_id is not set"]}, 400)
+                url = ("https://accounts.spotify.com/authorize?client_id=" + CONFIG["spotify"]["client_id"]
+                       + "&response_type=code&redirect_uri=" + SPOTIFY_REDIRECT)
+                return self._json({"ok": True, "url": url, "redirect_uri": SPOTIFY_REDIRECT})
+            if path == "/api/spotify/callback":
+                if "code=" not in str(body.get("url", "")):
+                    return self._json({"ok": False, "errors": ["no code= in the address"]}, 400)
+                SPOTIFY.update(connected=True, last_error=None, last_poll=time.time())
+                return self._json({"ok": True, **spotify_status()})
+            if path == "/api/spotify/disconnect":
+                SPOTIFY.update(connected=False, last_poll=None)
+                return self._json({"ok": True, **spotify_status()})
         self._json({"error": "not found"}, 404)
 
     def do_PUT(self):
