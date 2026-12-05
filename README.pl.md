@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/img/logo.svg" width="140" alt="DropLight logo"></p>
+
 # DropLight
 
 [English](README.md) · **Polski**

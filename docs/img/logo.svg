@@ -1,0 +1,32 @@
+<svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="beamL" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7df3ff" stop-opacity="1"/>
+      <stop offset="1" stop-color="#00c8ff" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="beamR" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ff8de9" stop-opacity="1"/>
+      <stop offset="1" stop-color="#ff2bd6" stop-opacity="0.35"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffbe6"/>
+      <stop offset="1" stop-color="#ffd84d"/>
+    </linearGradient>
+    <linearGradient id="head" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#4a4a66"/>
+      <stop offset="1" stop-color="#23233a"/>
+    </linearGradient>
+  </defs>
+  <!-- light beams from two moving heads -->
+  <path d="M70 46 L16 240 L124 240 Z" fill="url(#beamL)"/>
+  <path d="M186 46 L132 240 L240 240 Z" fill="url(#beamR)"/>
+  <!-- moving heads -->
+  <rect x="46" y="12" width="48" height="40" rx="11" fill="url(#head)" stroke="#9a9ac0" stroke-width="4"/>
+  <rect x="162" y="12" width="48" height="40" rx="11" fill="url(#head)" stroke="#9a9ac0" stroke-width="4"/>
+  <ellipse cx="70" cy="46" rx="14" ry="5" fill="#d8fbff"/>
+  <ellipse cx="186" cy="46" rx="14" ry="5" fill="#ffe0f8"/>
+  <!-- the drop where the beams meet -->
+  <path d="M128 108 C128 108 96 150 96 172 a32 32 0 0 0 64 0 C160 150 128 108 128 108Z"
+        fill="url(#drop)" stroke="#c99a1a" stroke-width="4"/>
+  <ellipse cx="118" cy="168" rx="7" ry="11" fill="#ffffff" opacity="0.8"/>
+</svg>
