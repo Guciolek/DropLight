@@ -79,6 +79,9 @@ Changes from `PUT /api/config` apply at once, without a restart. Config example:
                "library_dirs": [], "jellyfin": {"url": "", "api_key": ""}},
   "spotify": {"client_id": "", "poll_s": 3},
   "recognition": {"enabled": false, "acoustid_key": "", "shazam": false, "interval_s": 60, "clip_s": 10, "idle_s": 15},
+  "lamps": [{"name": "Left", "type": "blebox", "host": "192.168.1.70", "port": 80, "role": "left", "max_fps": 25}],
+  "learning": {"enabled": false, "dir": "~/.local/share/droplight/learning", "max_gb": 2},
+  "model_path": "",
   "api": {"port": 8793}
 }
 ```
@@ -90,6 +93,13 @@ Changes from `PUT /api/config` apply at once, without a restart. Config example:
   edge) or `groups` (several pieces: `{"name", "output", "from", "to", "role": left|right|top|bottom|center|any,
   "vertical", "reverse"}`).
 - `scenario`, `spotify`, `recognition` — see [Music sources](sources.md).
+- `lamps` — single-colour lamps: `{"name", "type": "blebox"|"wled"|"udp_rgb", "host", "port", "role":
+  "left"|"right"|"center", "max_fps"}`; `wled` lamps also need `"leds"` (LEDs of that controller). Default ports:
+  blebox 80, wled 4048. `udp_rgb`: all lamps with the same host:port get one datagram with 3 bytes (RGB) per lamp in
+  config order. Optional `"slow": true|false` (default true for blebox / udp_rgb): flashes hold full brightness for
+  1/3 beat, for lamps that react slowly.
+- `learning` — record features of songs played with a synced scenario (see [Learning files](#learning-files)).
+- `model_path` — AI model file (`model_live.npz`); empty = the built-in model.
 
 ## Effects and layout
 
@@ -98,9 +108,9 @@ Changes from `PUT /api/config` apply at once, without a restart. Config example:
 | GET | `/api/effects` | – | `[{"id", "group", "name": {"pl","en"}, "description": {"pl","en"}, "character": [...], "enabled"}]` |
 | POST | `/api/effects/{id}` | `{"enabled": true\|false}` | that effect's entry (same fields as in the list) |
 | POST | `/api/preview` | `{"effect": "spiral", "seconds": 10, "bpm": 128}` | `{"ok": true, "effect": "spiral", "seconds": 10}` — plays one effect on the LEDs with an artificial beat; `{"effect": "stop"}` ends it |
-| POST | `/api/test_layout` | – | `{"ok": true, "seconds": N}` — lights the characteristic points (corners, ends) one by one, then runs along the LEDs in order |
+| POST | `/api/test_layout` | – | `{"ok": true, "seconds": N}` — lights the characteristic points (corners, ends) one by one, runs along the LEDs in order, then lights each lamp |
 | GET | `/api/geometry` | – | `{"n": 210, "xy": [[x, y], ...], "corners": [...]}` — LED positions for drawing (0..1, y down) |
-| GET | `/api/frame` | – | `{"rgb": "<base64 of n*3 bytes>", "n": 210}` — the current frame |
+| GET | `/api/frame` | – | `{"rgb": "<base64 of n*3 bytes>", "n": 210, "lamps": ["ff00c8", "000000"]}` — the current frame; `lamps` = colour of each lamp (hex, config order) |
 
 The full list of effects is in [effects.md](effects.md).
 
@@ -138,3 +148,26 @@ Answer: `{"ok": true}`. For a new song DropLight looks for its audio (your files
 | GET | `/api/recognition/status` | `{"enabled", "recognizers": [{"name": "acoustid", "official": true, "available": true}, {"name": "shazam", "official": false, "available": false}], "last_attempt", "last_error", "last_result"}` |
 
 Recognition is switched on in the config (`recognition.enabled`), see [Music sources](sources.md).
+
+## Learning files
+
+With `learning.enabled` the engine writes to `learning.dir` (never audio, only features):
+
+- `live_<date>_<id>.npz` — one per play of a song whose scenario stayed synced (confidence ≥ 0.5) for at least
+  60 s; the same song again within 24 h is only saved when it is a different stretch of it.
+- `orig_<id>.npz` — features of the original track the scenario was built from (once per song; only for songs
+  analysed while learning was on).
+- `index.json` — what was saved when (used for the 24 h rule). The folder is capped at `max_gb`: oldest files go
+  first.
+
+| Key | Type | Meaning |
+|---|---|---|
+| `logmel` | float16 [64, T] | log1p(mel power): 64 bands 30 Hz–11 kHz, 22 050 Hz, window 2048, hop 512 (≈ 23 ms). Live files use the live model's front end (44.1 kHz input low-pass filtered and decimated to 22 050 Hz, periodic Hann window, the model's `mel_fb` = librosa slaney mel filters), equivalent to `librosa.feature.melspectrogram(sr=22050, n_fft=2048, hop_length=512, n_mels=64, fmin=30, fmax=11000)`. |
+| `beats` | int32 [B] | frame index of each beat (song beats mapped through the sync offset) |
+| `lab` | int64 [B] | part per beat from the scenario: 0 calm, 1 build-up, 2 pause, 3 drop |
+| `za` | int64 [B] | beats to the next drop start: 0 ≤4, 1 ≤8, 2 ≤16, 3 later / none |
+| `kind` | str | `live` (input audio) or `orig` (original track) |
+| `title`, `artist`, `provider`, `id` | str | the song and where its audio for the scenario came from |
+| `tempo`, `offset_s`, `confidence`, `dl`, `date` | | BPM, song time of frame 0 [s], mean sync confidence, length [s], ISO date |
+
+`/api/state` also reports `"lamps": <count>` and `"learning": {"enabled", "recording", "last_saved"}`.

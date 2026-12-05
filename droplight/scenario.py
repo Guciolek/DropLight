@@ -96,12 +96,16 @@ def build(logmel_log1p, beats, name=""):
             "length": round(lm.shape[1] * PERIOD, 2)}
 
 
-def analyze_samples(y, name=""):
-    """y: mono float32 at 22 050 Hz."""
+def analyze_samples(y, name="", keep=None):
+    """y: mono float32 at 22 050 Hz. keep: optional dict that receives ``logmel`` (log1p, float16) and ``beats``
+    (frame indices) of the analysis (used by the learning collector)."""
     import librosa
     mel = librosa.feature.melspectrogram(y=y, sr=22050, n_fft=2048, hop_length=512, n_mels=64, fmin=30, fmax=11000)
     onset = librosa.onset.onset_strength(y=y, sr=22050, hop_length=512)
     _, beats = librosa.beat.beat_track(onset_envelope=onset, sr=22050, hop_length=512, start_bpm=135, tightness=200)
+    if keep is not None:
+        keep["logmel"] = np.log1p(mel).astype(np.float16)
+        keep["beats"] = np.asarray(beats, np.int32)
     return build(np.log1p(mel), beats, name)
 
 

@@ -13,6 +13,8 @@ The scenario JSON stores ``match`` = ``{provider, id, title, artist, duration, s
 """
 from __future__ import annotations
 
+import numpy as np
+
 import json
 import logging
 import tempfile
@@ -113,10 +115,11 @@ def fetch(title, artist="", duration=None, content_id="", cache_dir="~/.cache/dr
                     f = providers[cand.extra.get("provider_obj", cand.provider)].fetch(cand, td)
                 status("analyzing")
                 name = f"{title} ({artist})" if artist else (title or cand.title)
+                keep = {} if sc_cfg.get("keep_features") else None
                 if analyze is not None:
                     d = analyze(f, name)
                 else:
-                    d = scen.analyze_samples(scen.decode_audio(f, td), name)
+                    d = scen.analyze_samples(scen.decode_audio(f, td), name, keep=keep)
         except Exception as e:
             # e.g. a video blocked in this country, a stream that needs a login: try the next provider
             failed.add(cand.extra.get("provider_obj", cand.provider))
@@ -134,6 +137,11 @@ def fetch(title, artist="", duration=None, content_id="", cache_dir="~/.cache/dr
         if d.get("length") and duration and abs(float(d["length"]) - float(duration)) > 8:
             log.info("analysed length %.0f s differs from the player's %.0f s", d["length"], duration)
         cache.save(sid, d)
+        if keep and "logmel" in keep:            # original-track features for the learning collector
+            try:
+                np.savez_compressed(cache.dir / f"{sid}.features.npz", logmel=keep["logmel"], beats=keep["beats"])
+            except OSError as e:
+                log.info("keeping features of %s failed: %s", sid, e)
         log.info("scenario %s ready (%.0f s of music, %s)", sid, d.get("length", 0), cand.provider)
     if "match" not in d:
         d["match"] = cand.match_info()

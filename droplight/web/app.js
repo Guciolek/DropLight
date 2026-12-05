@@ -215,7 +215,7 @@ function geoBounds() {
 function sizeCanvas() {
   if (!geometry) return;
   const c = canvas();
-  const w = c.parentElement.clientWidth || 600;
+  const w = c.clientWidth || c.parentElement.clientWidth || 600;
   const b = geoBounds();
   const gw = Math.max(b.x1 - b.x0, 0.01), gh = Math.max(b.y1 - b.y0, 0.0);
   // Aspect from geometry, but keep a sensible min/max height (straight strips are flat).
@@ -281,6 +281,7 @@ async function pollFrame() {
     try {
       const f = await api("frame");
       drawFrame(decodeRgb(f && f.rgb));
+      drawLamps(f && f.lamps);
     } catch (_) { /* state poll shows the banner */ }
   }
   setTimeout(pollFrame, FRAME_INTERVAL_MS);
@@ -333,6 +334,7 @@ function renderConfig() {
   $("#brightness").value = br;
   $("#brightness-val").textContent = Math.round(br / 2.55) + "%";
   renderOutputs();
+  renderLamps();
   // layout
   $$("#layout-type button").forEach(b => b.classList.toggle("active", b.dataset.type === cfg.layout.type));
   $$(".layout-pane").forEach(p => p.classList.toggle("active", p.id === "layout-" + cfg.layout.type));
@@ -507,6 +509,67 @@ function renderOutputs() {
   });
 }
 
+// Single-colour lamps (corner lamps): type blebox | wled | udp_rgb, role left | right | center
+const LAMP_PORTS = { blebox: 80, wled: 4048, udp_rgb: 8792 };
+function renderLamps() {
+  const box = $("#lamps-list");
+  if (!box) return;
+  box.innerHTML = "";
+  cfg.lamps = cfg.lamps || [];
+  cfg.lamps.forEach((l, idx) => {
+    const typeSel = el("select", { onchange: e => {
+      const old = l.type; l.type = e.target.value;
+      if (!l.port || l.port === LAMP_PORTS[old]) l.port = LAMP_PORTS[l.type];
+      if (l.type === "wled" && !l.leds) l.leds = 30;
+      if (l.type !== "wled") delete l.leds;
+      setDirty(true); renderLamps();
+    } });
+    for (const ty of ["blebox", "wled", "udp_rgb"]) typeSel.append(el("option", { value: ty, text: t("set.lamp.type." + ty) }));
+    typeSel.value = l.type || "blebox";
+    const roleSel = el("select", { onchange: e => { l.role = e.target.value; setDirty(true); } });
+    for (const r of ["left", "right", "center"]) roleSel.append(el("option", { value: r, text: t("role." + r) }));
+    roleSel.value = l.role || "left";
+    const fields = [
+      textField("set.out.name", l.name, v => { l.name = v; }),
+      el("label", { class: "field" }, el("span", { text: t("set.lamp.type") }), typeSel),
+      el("label", { class: "field" }, el("span", { text: t("set.groups.role") }), roleSel),
+      textField("set.out.host", l.host, v => { l.host = v; }, { placeholder: "192.168.1.60", inputmode: "decimal" }),
+      numField("set.out.port", l.port, v => { l.port = v; }, { min: 1, max: 65535 }),
+    ];
+    if (l.type === "wled") fields.push(numField("set.out.leds", l.leds, v => { l.leds = v; }, { min: 1, max: 2000 }));
+    box.append(el("div", { class: "subcard" },
+      el("div", { class: "grid fields3" }, ...fields),
+      el("p", { class: "muted small", text: t("set.lamp.hint." + (l.type || "blebox")) }),
+      el("button", { class: "btn danger small-btn", text: t("set.out.remove"),
+        onclick: () => { cfg.lamps.splice(idx, 1); setDirty(true); renderLamps(); } })));
+  });
+}
+
+function drawLamps(hexes) {
+  const L = $("#lamps-left"), R = $("#lamps-right");
+  if (!L || !R) return;
+  const lamps = (cfg && cfg.lamps) || [];
+  hexes = Array.isArray(hexes) ? hexes : [];
+  const sides = { left: [], right: [] };
+  hexes.forEach((h, i) => {
+    const role = (lamps[i] && lamps[i].role) || (i % 2 ? "right" : "left");
+    (role === "right" ? sides.right : sides.left).push(h);   // center lamps are drawn on the left
+  });
+  const was = !L.classList.contains("hidden");
+  for (const [box, list] of [[L, sides.left], [R, sides.right]]) {
+    box.classList.toggle("hidden", !hexes.length);
+    while (box.children.length > list.length) box.lastChild.remove();
+    while (box.children.length < list.length) box.append(el("div", { class: "lamp-bar" }));
+    list.forEach((h, i) => {
+      const dark = parseInt(h.slice(0, 2), 16) + parseInt(h.slice(2, 4), 16) + parseInt(h.slice(4, 6), 16) < 6;
+      const bar = box.children[i];
+      bar.style.backgroundColor = dark ? "#1a1d28" : "#" + h;
+      bar.style.boxShadow = dark ? "none" : `0 0 14px #${h}`;
+    });
+  }
+  if (was !== !!hexes.length) sizeCanvas();   // the canvas got narrower / wider
+}
+
 function renderGroups() {
   const box = $("#groups-list");
   box.innerHTML = "";
@@ -585,6 +648,14 @@ function bindSettings() {
     cfg.outputs.push({ name: "WLED " + (cfg.outputs.length + 1), type: "wled_ddp", host: "", port: 4048,
       leds: last ? last.leds : 60, start: 0 });
     setDirty(true); renderOutputs(); renderGroups();
+  });
+  $("#add-lamp").addEventListener("click", () => {
+    cfg.lamps = cfg.lamps || [];
+    const roles = cfg.lamps.map(l => l.role);
+    const role = !roles.includes("left") ? "left" : !roles.includes("right") ? "right" : "center";
+    cfg.lamps.push({ name: (lang === "pl" ? "Lampa " : "Lamp ") + (cfg.lamps.length + 1), type: "blebox", host: "",
+      port: 80, role });
+    setDirty(true); renderLamps();
   });
   $$("#layout-type button").forEach(b => b.addEventListener("click", () => {
     cfg.layout.type = b.dataset.type; setDirty(true); renderConfig();

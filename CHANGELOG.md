@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.0
+- Lamps: single-colour lamps (BleBox wLightBox / pixelBox over HTTP, a WLED controller as one lamp, raw UDP RGB for own bridges) with their own choreography (calm wave, alternating build-up flashes, a flash on every beat in the drop); panel settings and live preview bars.
+- Learning: optional recording of features (never audio) of songs played with a synced scenario, for retraining the AI model; `model_path` to load a retrained model.
+
 ## 0.1.0 — first public release
 - Song scenarios: full-track analysis (beats, bars, calm / build-up / pause / drop) synced to live audio; build-ups end exactly on the drop.
 - Song identification: Home Assistant media players, Spotify (own developer app), recognition by sound (AcoustID; Shazam optional, unofficial).

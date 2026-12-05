@@ -156,9 +156,40 @@ Open `http://<machine-ip>:8793/` and go to **Settings**.
    to match your power supply; it protects the hardware whatever DropLight sends.
 6. Back on **Live**, press the big button to switch the show on.
 
-Optional: **Music sources** (your music folders, Jellyfin, Spotify, recognition by sound) — see
+Optional: **Lamps** (single-colour lamps next to the LEDs, see below), **Music sources** (your music folders,
+Jellyfin, Spotify, recognition by sound) — see
 [docs/sources.md](docs/sources.md). In the **Effects** tab you can preview each effect on your LEDs and switch
 off the ones you do not like.
+
+## Lamps
+
+Single-colour lamps (e.g. two lamps in the corners of the room) can play along with the LEDs. Add them in
+**Settings → Lamps** with a name, type, address and place (left, right or centre):
+
+| Type | For | How |
+|---|---|---|
+| `blebox` | BleBox wLightBox / pixelBox | HTTP `POST /api/rgbw/set` (port 80). Requests run in the background, at most `max_fps` (25) per second, unchanged colours are not re-sent; the lamp's colour from before the show comes back when the show stops. |
+| `wled` | a WLED controller used as one lamp | DDP (port 4048), all `leds` LEDs get the same colour. |
+| `udp_rgb` | your own bridge | one UDP packet per frame with 3 bytes (R, G, B) per lamp, for all `udp_rgb` lamps with the same address and port, in list order. |
+
+What the lamps do: in calm parts a slow colour wave (left and right in opposite phase, 35–65 % brightness); in a
+build-up they flash alternately, faster and faster, brighter and whiter; in the drop they flash on every beat —
+beats 1 and 3 left, 2 and 4 right, beat 1 both — in palette colours that change every bar, with a white flash
+at the drop entry; in a pause they are off. HTTP lamps react slower than LED strips, so their flashes hold full
+brightness for a third of a beat. The brightness slider applies to the lamps too. The live preview draws the lamps
+as bars beside the LEDs, and **Test layout** lights them one by one after the LEDs.
+
+Config example: `"lamps": [{"name": "Left", "type": "blebox", "host": "192.168.1.70", "role": "left"},
+{"name": "Right", "type": "blebox", "host": "192.168.1.71", "role": "right"}]`.
+
+## Learning from what plays (optional)
+
+With `"learning": {"enabled": true, "dir": "~/.local/share/droplight/learning", "max_gb": 2}` DropLight keeps
+features of the songs that played while a scenario was synced (confidence ≥ 0.5 for at least 60 s): the log-mel
+spectrogram of the input (never the audio itself), the song's beats and the part of the song at each beat. One
+file per play, plus the original track's features when available; the folder never grows over `max_gb`. These
+files can be used to retrain the AI model on your own room's sound. A retrained model is loaded from
+`"model_path"` (empty = the model that comes with DropLight). Details: [docs/api.md](docs/api.md#learning-files).
 
 ## Home Assistant
 

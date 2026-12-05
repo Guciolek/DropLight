@@ -6,7 +6,9 @@ choice is weighted by the sound character (bass / hihat / vocal, see ``effects.M
 
 Also contains two self-driving modes used by the API:
 - :class:`PreviewDriver`  - shows one effect with a synthetic beat
-- :class:`LayoutTest`     - lights the characteristic points one by one and then sweeps along P
+- :class:`LayoutTest`     - lights the characteristic points one by one, sweeps along P, then lights each lamp
+
+Single-colour lamps (config ``lamps``) get their colours from :meth:`Sequencer.lamp_colors` (see :mod:`droplight.lamps`).
 """
 from __future__ import annotations
 
@@ -161,6 +163,12 @@ class Sequencer:
             self.burst_s = 8 * 60.0 / max(60.0, self.bpm) * (1 if self.after_pause else 0.5)
         self._white = 0.0
 
+    # ---------- lamps ----------
+    def lamp_colors(self, t, lamps_cfg) -> list[tuple[int, int, int]]:
+        """Colours of the single-colour lamps (config ``lamps``) for show time t (call after :meth:`render`)."""
+        from .lamps import lamp_colors
+        return lamp_colors(self, lamps_cfg, t) if lamps_cfg else []
+
     # ---------- frame ----------
     def render(self, t) -> np.ndarray:
         """Return the frame for show time t as uint8 [N, 3]."""
@@ -288,6 +296,9 @@ class PreviewDriver:
             self.seq.effect = self.effect_id
         return self.seq.render(t)
 
+    def lamp_colors(self, now, lamps_cfg):
+        return self.seq.lamp_colors(max(0.0, now - self.t0), lamps_cfg)
+
 
 # ------------------------------------------------------------------ layout test
 class LayoutTest:
@@ -296,10 +307,23 @@ class LayoutTest:
     CORNER_S = 1.2
     SWEEP_S = 5.0
 
-    def __init__(self, geometry, t0=0.0):
+    LAMP_S = 1.2
+
+    def __init__(self, geometry, t0=0.0, n_lamps=0):
         self.g = geometry
         self.t0 = float(t0)
-        self.seconds = self.CORNER_S * len(geometry.CORNERS) + self.SWEEP_S
+        self.n_lamps = int(n_lamps)
+        self.seconds = self.CORNER_S * len(geometry.CORNERS) + self.SWEEP_S + self.LAMP_S * self.n_lamps
+
+    def lamp_colors(self, now, lamps_cfg=None):
+        """After the LED sweep the lamps light one by one (in config order, colours like the corners)."""
+        t = max(0.0, now - self.t0) - self.CORNER_S * len(self.g.CORNERS) - self.SWEEP_S
+        out = [(0, 0, 0)] * self.n_lamps
+        if t >= 0:
+            k = int(t // self.LAMP_S)
+            if k < self.n_lamps:
+                out[k] = self.COLORS[k % len(self.COLORS)]
+        return out
 
     def active(self, now) -> bool:
         return now - self.t0 < self.seconds
@@ -314,12 +338,14 @@ class LayoutTest:
             d = np.abs(g.idx - c)
             rgb[:] = 8                                              # dim background shows the whole layout
             rgb[d <= 2] = self.COLORS[k % len(self.COLORS)]
-        else:
+        elif t < self.CORNER_S * len(g.CORNERS) + self.SWEEP_S:
             f = min(1.0, (t - self.CORNER_S * len(g.CORNERS)) / self.SWEEP_S)
             trail = np.clip(1 - (f - g.P) * 8, 0, 1) * (g.P <= f)
             col = np.array([255, 255, 255], np.float32) * (1 - g.P[:, None]) + \
                 np.array([255, 0, 0], np.float32) * g.P[:, None]   # white at P=0 -> red at P=1
             rgb = col * trail[:, None] + 6
+        else:
+            rgb[:] = 8                                              # lamp test: LEDs dim
         rgb = rgb * g.MASK[:, None]
         return np.clip(rgb, 0, 255).astype(np.uint8)
 

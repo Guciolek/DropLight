@@ -79,7 +79,7 @@
       <div class="card">
         <div class="label" data-i18n="live.preview"></div>
         <div class="muted small" data-i18n="live.preview_hint"></div>
-        <div class="canvas-wrap"><canvas id="preview"></canvas></div>
+        <div class="canvas-wrap preview-row"><div id="lamps-left" class="lamp-col hidden"></div><canvas id="preview"></canvas><div id="lamps-right" class="lamp-col hidden"></div></div>
         <div id="no-geo" class="muted small hidden" data-i18n="live.no_geometry"></div>
       </div>
     </section>
@@ -99,6 +99,13 @@
         <p class="muted small" data-i18n="set.outputs_hint"></p>
         <div id="outputs-list"></div>
         <button id="add-output" class="btn ghost" data-i18n="set.out.add"></button>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="set.lamps"></h2>
+        <p class="muted small" data-i18n="set.lamps_hint"></p>
+        <div id="lamps-list"></div>
+        <button id="add-lamp" class="btn ghost" data-i18n="set.lamp.add"></button>
       </div>
 
       <div class="card">

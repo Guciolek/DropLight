@@ -122,7 +122,12 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 16px; flex: 1; }
   background-size: 100vw 100%; transition: width .15s linear; box-shadow: 0 0 12px rgba(61, 220, 132, .4); }
 
 .canvas-wrap { margin-top: 10px; border-radius: 10px; overflow: hidden; border: 1px solid var(--line); background: #06070c; }
-#preview { display: block; width: 100%; }
+#preview { display: block; width: 100%; min-width: 0; flex: 1 1 auto; }
+.preview-row { display: flex; align-items: stretch; gap: 8px; padding: 0; }
+.lamp-col { display: flex; flex-direction: column; gap: 6px; padding: 10px 0 10px 8px; flex: 0 0 auto; }
+#lamps-right.lamp-col { padding: 10px 8px 10px 0; }
+.lamp-bar { width: 16px; flex: 1 1 auto; min-height: 40px; border-radius: 8px; background: #1a1d28; transition: background-color 60ms linear; }
+.lamp-col.hidden { display: none; }
 
 /* forms */
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }

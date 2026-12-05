@@ -34,6 +34,12 @@ DEFAULT_CONFIG: dict = {
     # recognising the song by sound when no player tells us what plays
     "recognition": {"enabled": False, "acoustid_key": "", "shazam": False, "interval_s": 60, "clip_s": 10,
                     "idle_s": 15},
+    # single-colour lamps (e.g. corner lamps): type blebox | wled | udp_rgb, role left | right | center
+    "lamps": [],
+    # record features (never audio) of songs that played with a synced scenario, for training the AI model
+    "learning": {"enabled": False, "dir": "~/.local/share/droplight/learning", "max_gb": 2},
+    # AI model file (model_live.npz); empty = the model shipped with DropLight
+    "model_path": "",
     "api": {"port": 8793},
 }
 PROVIDERS = ("local", "ytmusic", "youtube", "soundcloud")
@@ -244,6 +250,50 @@ def validate(cfg) -> list[str]:
         for k, lo, hi in (("interval_s", 20, 3600), ("clip_s", 5, 30), ("idle_s", 5, 600)):
             if not _is_num(rc.get(k)) or not lo <= rc[k] <= hi:
                 errs.append(f"recognition.{k}: number {lo}..{hi}")
+
+    from .lamps import LAMP_ROLES, LAMP_TYPES
+    lamps = cfg.get("lamps")
+    if not isinstance(lamps, list):
+        errs.append("lamps: must be a list")
+        lamps = []
+    lnames = set()
+    for i, lc in enumerate(lamps):
+        p = f"lamps[{i}]"
+        if not isinstance(lc, dict):
+            errs.append(f"{p}: must be an object")
+            continue
+        n = lc.get("name")
+        if not isinstance(n, str) or not n:
+            errs.append(f"{p}.name: non-empty string required")
+        elif n in lnames:
+            errs.append(f"{p}.name: duplicate name '{n}'")
+        else:
+            lnames.add(n)
+        if lc.get("type") not in LAMP_TYPES:
+            errs.append(f"{p}.type: must be one of {LAMP_TYPES}")
+        if not isinstance(lc.get("host", ""), str):
+            errs.append(f"{p}.host: must be a string")
+        if "port" in lc and lc["port"] is not None and (not _is_int(lc["port"]) or not 1 <= lc["port"] <= 65535):
+            errs.append(f"{p}.port: integer 1..65535")
+        if lc.get("role", "center") not in LAMP_ROLES:
+            errs.append(f"{p}.role: must be one of {LAMP_ROLES}")
+        if "max_fps" in lc and (not _is_num(lc["max_fps"]) or not 1 <= lc["max_fps"] <= 120):
+            errs.append(f"{p}.max_fps: number 1..120")
+        if lc.get("type") == "wled" and (not _is_int(lc.get("leds")) or not 1 <= lc["leds"] <= 2000):
+            errs.append(f"{p}.leds: integer 1..2000 (LEDs of the WLED lamp)")
+        if "slow" in lc and not isinstance(lc["slow"], bool):
+            errs.append(f"{p}.slow: must be true/false")
+
+    ln = sect("learning")
+    if ln:
+        if not isinstance(ln.get("enabled"), bool):
+            errs.append("learning.enabled: must be true/false")
+        if not isinstance(ln.get("dir"), str) or not ln["dir"]:
+            errs.append("learning.dir: non-empty string")
+        if not _is_num(ln.get("max_gb")) or not 0 < ln["max_gb"] <= 1000:
+            errs.append("learning.max_gb: number > 0")
+    if not isinstance(cfg.get("model_path"), str):
+        errs.append("model_path: string (empty = built-in model)")
 
     ap = sect("api")
     if ap and (not _is_int(ap.get("port")) or not 1 <= ap["port"] <= 65535):

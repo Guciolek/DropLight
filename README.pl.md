@@ -161,6 +161,36 @@ Dodatkowo: **Źródła muzyki** (foldery z muzyką, Jellyfin, Spotify, rozpoznaw
 [docs/sources.pl.md](docs/sources.pl.md). W zakładce **Efekty** obejrzysz każdy efekt na swoich diodach
 i wyłączysz te, które Ci się nie podobają.
 
+## Lampy
+
+Lampy jednokolorowe (np. dwie lampy w rogach pokoju) mogą grać razem z diodami. Dodaj je w
+**Ustawienia → Lampy**: nazwa, rodzaj, adres i miejsce (lewo, prawo, środek):
+
+| Rodzaj | Do czego | Jak |
+|---|---|---|
+| `blebox` | BleBox wLightBox / pixelBox | HTTP `POST /api/rgbw/set` (port 80). Zapytania idą w tle, najwyżej `max_fps` (25) na sekundę, niezmieniony kolor nie jest wysyłany ponownie; po wyłączeniu pokazu lampa wraca do koloru sprzed pokazu. |
+| `wled` | sterownik WLED jako jedna lampa | DDP (port 4048), wszystkie `leds` diody w jednym kolorze. |
+| `udp_rgb` | własny mostek | jeden pakiet UDP na klatkę: 3 bajty (R, G, B) na lampę, dla wszystkich lamp `udp_rgb` o tym samym adresie i porcie, w kolejności z listy. |
+
+Co robią lampy: w spokojnych częściach powolna fala kolorów (lewa i prawa w przeciwfazie, jasność 35–65 %);
+w rozkręcaniu migają na zmianę coraz szybciej, jaśniej i bielej; w dropie błysk na każdy bit — 1 i 3 lewa,
+2 i 4 prawa, na „raz” obie — w kolorach palety zmienianych co takt, z białym błyskiem na wejściu dropu; w pauzie
+są zgaszone. Lampy po HTTP reagują wolniej niż taśma, więc ich błysk trzyma pełną jasność przez 1/3 bitu.
+Suwak jasności działa też na lampy. Podgląd na żywo rysuje lampy jako paski obok diod, a **Test układu** zapala
+je po kolei po diodach.
+
+Przykład: `"lamps": [{"name": "Lewa", "type": "blebox", "host": "192.168.1.70", "role": "left"},
+{"name": "Prawa", "type": "blebox", "host": "192.168.1.71", "role": "right"}]`.
+
+## Nauka z tego, co gra (opcjonalnie)
+
+Z `"learning": {"enabled": true, "dir": "~/.local/share/droplight/learning", "max_gb": 2}` DropLight zapisuje
+cechy utworów, które grały ze zgranym scenariuszem (pewność ≥ 0,5 przez co najmniej 60 s): spektrogram log-mel
+z wejścia (nigdy samego dźwięku), bity utworu i część utworu na każdym bicie. Jeden plik na odtworzenie, do tego
+cechy oryginalnego nagrania, gdy są dostępne; folder nigdy nie przekracza `max_gb`. Z tych plików można douczyć
+model AI na dźwięku z własnego pokoju. Douczony model wczytuje się z `"model_path"` (puste = model dołączony do
+DropLight). Szczegóły: [docs/api.md](docs/api.md#learning-files).
+
 ## Home Assistant
 
 Integrację instaluje się przez [HACS](https://hacs.xyz):

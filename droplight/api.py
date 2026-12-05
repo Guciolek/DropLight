@@ -130,7 +130,7 @@ async def geometry(request):
 
 async def frame(request):
     e = _engine(request)
-    return web.json_response({"rgb": e.frame_b64(), "n": e.geo.n})
+    return web.json_response({"rgb": e.frame_b64(), "n": e.geo.n, "lamps": e.lamps_hex()})
 
 
 async def audio_devices(request):

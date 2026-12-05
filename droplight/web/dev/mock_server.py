@@ -174,7 +174,11 @@ def frame() -> dict:
             buf[i * 3] = int(255 * v * (0.5 + 0.5 * math.sin(t + p * 6)))
             buf[i * 3 + 1] = int(80 * v)
             buf[i * 3 + 2] = int(255 * v * (0.5 + 0.5 * math.cos(t + p * 6)))
-    return {"rgb": base64.b64encode(bytes(buf)).decode()}
+    lamps = []
+    for k, _ in enumerate(CONFIG.get("lamps") or []):
+        v = ((math.sin(t * 4 + k * math.pi) + 1) / 2 * br) if on else 0
+        lamps.append("%02x%02x%02x" % (int(255 * v), int(40 * v), int(200 * v)))
+    return {"rgb": base64.b64encode(bytes(buf)).decode(), "lamps": lamps}
 
 
 def validate(c: dict) -> list[str]:

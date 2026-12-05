@@ -28,6 +28,36 @@ def _sig(x):
     return 1 / (1 + np.exp(-x))
 
 
+class MelStream:
+    """The live model's mel front end on its own (44.1 kHz blocks -> 22 050 Hz -> mel power every 512 samples).
+    Used by the learning collector when the AI model is not loaded."""
+
+    def __init__(self, mel_fb):
+        self.fb = np.asarray(mel_fb, np.float32)
+        self.fir = _lowpass_fir()
+        self.tail = np.zeros(len(self.fir) - 1, dtype=np.float32)
+        self.buf = np.zeros(NFFT, dtype=np.float32)
+        self.new = 0
+        self.win = np.hanning(NFFT + 1)[:-1].astype(np.float32)
+
+    def block(self, x44):
+        full = np.concatenate([self.tail, np.asarray(x44, np.float32)])
+        y = np.convolve(full, self.fir, mode="valid")[::2]
+        self.tail = full[-(len(self.fir) - 1):]
+        self.buf = np.roll(self.buf, -len(y))
+        self.buf[-len(y):] = y
+        self.new += len(y)
+        out = []
+        while self.new >= HOPM:
+            self.new -= HOPM
+            out.append(self.fb @ (np.abs(np.fft.rfft(self.buf * self.win)) ** 2))
+        return out
+
+
+def default_mel_fb():
+    return np.load(DEFAULT_MODEL)["mel_fb"]
+
+
 class ModelAI:
     def __init__(self, path=DEFAULT_MODEL):
         z = np.load(path)
@@ -38,6 +68,7 @@ class ModelAI:
         self.fb = z["mel_fb"]                                      # [64, 1025]
         self.fr = z["mel_fr"]
         self.H = self.Wh.shape[1]
+        self.mel_listeners = []                        # callables(mel_power[64]) for every frame (learning)
         self.h = np.zeros(self.H, dtype=np.float32)
         self.nrm = Normalizer()
         self.fir = _lowpass_fir()
@@ -71,6 +102,8 @@ class ModelAI:
     def _frame(self):
         S = np.abs(np.fft.rfft(self.buf * self.win)) ** 2
         mel = self.fb @ S
+        for fn in self.mel_listeners:
+            fn(mel)
         lm = np.log(mel + 1e-3).astype(np.float32)
         k = np.log(mel[self.fr < 130].sum() + 1e-3)
         g = np.log(mel[self.fr > 2000].sum() + 1e-3)

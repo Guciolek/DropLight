@@ -3,7 +3,8 @@
 Threads:
 - audio thread (droplight.audio) calls :meth:`Engine.feed` for every 512-sample block,
 - light thread renders frames at ``show.fps`` and sends them to the outputs,
-- housekeeping thread: scenario matching every 2 s, keeping WLED devices powered while the show runs,
+- housekeeping thread: scenario matching every 2 s, keeping WLED devices / lamps powered while the show runs,
+  learning collector bookkeeping (saving runs in its own thread),
 - scenario fetch threads (one per new song, started by :meth:`Engine.media`),
 - Spotify poller (when an account is connected) and recognition threads (when enabled).
 
@@ -32,6 +33,8 @@ from . import geometry as geomod
 from .analysis import Analyzer
 from .effects import EFFECTS, GROUPS, PALETTES
 from .hybrid import Hybrid
+from .lamps import LampManager, to_hex
+from .learning import Collector
 from .outputs import OutputManager
 from .analysis import SR
 from .scenario import ScenarioTracker
@@ -66,12 +69,13 @@ class Engine:
         self.tracker = ScenarioTracker()
         self.model = None
         if use_model:
-            try:
-                from .model_ai import DEFAULT_MODEL, ModelAI
-                self.model = ModelAI(model_path or DEFAULT_MODEL)
-            except Exception as e:      # without the model the heuristics still work
-                log.warning("AI model unavailable: %s", e)
+            self.model = self._load_model(model_path or self.cfg.get("model_path") or None)
         self.outputs = OutputManager(self.cfg["outputs"])
+        self.lamps = LampManager(self.cfg["lamps"])
+        self.last_lamps = [(0, 0, 0)] * len(self.lamps)
+        self.learning = Collector(self.cfg["learning"], mel_fb=getattr(self.model, "fb", None))
+        if self.model is not None:
+            self.model.mel_listeners.append(self._mel_frame)
         self.audio = None
         self.clock0 = None              # monotonic time corresponding to analyser t = 0
         self.last_sound = None
@@ -97,6 +101,22 @@ class Engine:
         self.recognition.configure(self.cfg["recognition"])
         self._stop = threading.Event()
         self._threads = []
+
+    @staticmethod
+    def _load_model(path):
+        from .model_ai import DEFAULT_MODEL, ModelAI
+        for p in ([os.path.expanduser(str(path))] if path else []) + [DEFAULT_MODEL]:
+            try:
+                m = ModelAI(p)
+                log.info("AI model %s (GRU %d)", p, m.H)
+                return m
+            except Exception as e:      # without the model the heuristics still work
+                log.warning("AI model %s unavailable: %s", p, e)
+        return None
+
+    def _mel_frame(self, mel):
+        """Every log-mel frame of the live model (22 050 Hz, hop 512) -> learning collector."""
+        self.learning.mel_frame(mel, self.analyzer.t)
 
     # ------------------------------------------------------------------ lifecycle
     def start(self, audio=True, lights=True, housekeeping=True):
@@ -127,9 +147,12 @@ class Engine:
         for th in self._threads:
             th.join(2)
         self._threads = []
+        self.learning.flush(self.wall_clock())
         if self.cfg["show"]["enabled"]:
             self.outputs.restore()
+            self.lamps.restore()
         self.outputs.close()
+        self.lamps.close()
 
     # ------------------------------------------------------------------ audio path
     def feed(self, block):
@@ -163,6 +186,8 @@ class Engine:
                     if self.model is not None:
                         self.model.beat()
                     out.append(e)
+            if self.model is None and self.learning.enabled:
+                self.learning.audio_block(block, A.t)       # own mel pipeline when there is no live model
             if self.model is not None:
                 r = self.model.block(block)
                 if r:
@@ -208,23 +233,32 @@ class Engine:
 
     def render(self, now=None):
         """Frame for monotonic time ``now`` (preview / layout test take priority)."""
+        return self.render_full(now)[0]
+
+    def render_full(self, now=None):
+        """(frame, lamp colours) for monotonic time ``now`` (preview / layout test take priority)."""
         now = time.monotonic() if now is None else now
+        lc = self.cfg["lamps"]
+        off = [(0, 0, 0)] * len(lc)
         with self.lock:
             if self.layout_test is not None:
                 if self.layout_test.active(now):
-                    return self.layout_test.render(now)
+                    return self.layout_test.render(now), self.layout_test.lamp_colors(now, lc)
                 self.layout_test = None
             if self.preview is not None:
                 if self.preview.active(now):
-                    return self.preview.render(now)
+                    return self.preview.render(now), self.preview.lamp_colors(now, lc)
                 self.preview = None
             if self.clock0 is None:
-                return np.zeros((self.geo.n, 3), np.uint8)
-            frame = self.seq.render(now - self.clock0)
+                return np.zeros((self.geo.n, 3), np.uint8), off
+            t = now - self.clock0
+            frame = self.seq.render(t)
+            lamps = self.seq.lamp_colors(t, lc)
             sil = float(self.cfg["show"]["silence_off_s"])
             if sil > 0 and (self.last_sound is None or now - self.last_sound > sil):
                 frame = frame * 0                  # long silence (e.g. TV off): go dark
-            return frame
+                lamps = off
+            return frame, lamps
 
     def overlay_active(self, now=None):
         now = time.monotonic() if now is None else now
@@ -233,10 +267,13 @@ class Engine:
     def tick(self, now=None):
         """Render one frame, remember it and send it when the show (or a preview) is on."""
         now = time.monotonic() if now is None else now
-        frame = self.render(now)
+        frame, lamps = self.render_full(now)
         self.last_frame = frame
+        self.last_lamps = lamps
         if self.cfg["show"]["enabled"] or self.overlay_active(now):
-            self.outputs.send(frame, int(self.cfg["show"]["brightness"]))
+            bri = int(self.cfg["show"]["brightness"])
+            self.outputs.send(frame, bri)
+            self.lamps.send(lamps, bri)
         return frame
 
     def _light_loop(self):
@@ -260,9 +297,11 @@ class Engine:
             try:
                 self.match_scenario()
                 self.check_recognition()
+                self.check_learning()
                 if (self.cfg["show"]["enabled"] or self.overlay_active()) and time.monotonic() - last_power > 5:
                     last_power = time.monotonic()
                     self.outputs.power_on()
+                    self.lamps.power_on()
             except Exception:
                 log.exception("housekeeping failed")
 
@@ -272,6 +311,23 @@ class Engine:
         with self.lock:
             live, t = list(self.tracker.live), self.analyzer.t
         return self.tracker.match(t, self.wall_clock(), live)
+
+    # ------------------------------------------------------------------ learning from what plays
+    def check_learning(self):
+        """Housekeeping: tell the collector whether the song scenario is synced (see droplight.learning)."""
+        if not self.learning.enabled:
+            return None
+        now = self.wall_clock()
+        with self.lock:
+            tr = self.tracker
+            synced = bool(self.cfg["scenario"]["enabled"] and tr.d is not None and tr.active(now))
+            info = None
+            if synced:
+                info = {"scenario": tr.d, "delta": float(tr.delta), "confidence": float(tr.confidence),
+                        "title": self.song["title"], "artist": self.song["artist"], "match": self.song.get("match"),
+                        "cache_dir": self.cfg["scenario"]["cache_dir"]}
+            t = self.analyzer.t
+        return self.learning.update(t, now, info)
 
     # ------------------------------------------------------------------ recognition by sound
     def check_recognition(self):
@@ -405,12 +461,20 @@ class Engine:
                 "audio": {"backend": getattr(self.audio, "running_backend", None),
                           "error": getattr(self.audio, "error", None)},
                 "n_leds": self.geo.n,
+                "lamps": len(self.cfg["lamps"]),
+                "learning": self.learning.status(),
                 "version": __version__,
                 "brightness": int(self.cfg["show"]["brightness"]),
             }
 
     def frame_b64(self) -> str:
         return base64.b64encode(np.ascontiguousarray(self.last_frame, np.uint8).tobytes()).decode()
+
+    def lamps_hex(self) -> list[str]:
+        cols = list(self.last_lamps)
+        n = len(self.cfg["lamps"])
+        cols = (cols + [(0, 0, 0)] * n)[:n]
+        return [to_hex(c) for c in cols]
 
     def geometry(self) -> dict:
         return self.geo.to_dict()
@@ -429,10 +493,18 @@ class Engine:
         self.cfg["show"]["enabled"] = on
         self._save()
         if on and not was:
-            threading.Thread(target=self.outputs.power_on, daemon=True).start()
+            threading.Thread(target=self._power_on_all, daemon=True).start()
         elif was and not on:
-            threading.Thread(target=self.outputs.restore, daemon=True).start()
+            threading.Thread(target=self._restore_all, daemon=True).start()
         log.info("show %s", "ON" if on else "OFF")
+
+    def _power_on_all(self):
+        self.outputs.power_on()
+        self.lamps.power_on()
+
+    def _restore_all(self):
+        self.outputs.restore()
+        self.lamps.restore()
 
     def set_brightness(self, value: int):
         self.cfg["show"]["brightness"] = int(max(0, min(255, int(value))))
@@ -470,7 +542,7 @@ class Engine:
     def start_layout_test(self):
         with self.lock:
             self.preview = None
-            self.layout_test = LayoutTest(self.geo, time.monotonic())
+            self.layout_test = LayoutTest(self.geo, time.monotonic(), n_lamps=len(self.cfg["lamps"]))
             return self.layout_test.seconds
 
     # ------------------------------------------------------------------ now playing (HA / API / Spotify / recognition)
@@ -555,7 +627,10 @@ class Engine:
         except (TypeError, ValueError):
             extended = False
         if extended:
-            return self.fetcher(*args, url=url, isrc=isrc, sc_cfg=copy.deepcopy(sc))
+            sc_cfg = copy.deepcopy(sc)
+            if self.learning.enabled:
+                sc_cfg["keep_features"] = True     # keep the original track's log-mel for learning
+            return self.fetcher(*args, url=url, isrc=isrc, sc_cfg=sc_cfg)
         return self.fetcher(*args)                   # simple fetchers (tests, custom integrations)
 
     def _fetch(self, gen, title, artist, duration, content_id, url="", isrc=""):
@@ -613,6 +688,15 @@ class Engine:
                     old_out = self.outputs
                     self.outputs = OutputManager(merged["outputs"])
                     old_out.close()
+            if merged["lamps"] != old["lamps"]:
+                old_l = self.lamps
+                if old["show"]["enabled"]:
+                    threading.Thread(target=old_l.restore, daemon=True).start()
+                self.lamps = LampManager(merged["lamps"])
+                self.last_lamps = [(0, 0, 0)] * len(self.lamps)
+                old_l.close()
+            if merged["learning"] != old["learning"]:
+                self.learning.configure(merged["learning"])
             s = merged["show"]
             self.seq.configure(rotate_bars=s["rotate_bars"], buildup_bars=s["buildup_bars"],
                                disabled=s["disabled_effects"], palettes=s["palettes"])
@@ -622,8 +706,14 @@ class Engine:
             self._make_spotify()
             self.recognition.configure(merged["recognition"])
         if s["enabled"] != old["show"]["enabled"]:
-            threading.Thread(target=self.outputs.power_on if s["enabled"] else self.outputs.restore,
+            threading.Thread(target=self._power_on_all if s["enabled"] else self._restore_all,
                              daemon=True).start()
+        if merged.get("model_path") != old.get("model_path") and self.model is not None:
+            m = self._load_model(merged.get("model_path") or None)
+            if m is not None:
+                with self.lock:
+                    m.mel_listeners.append(self._mel_frame)
+                    self.model = m
         if restart_audio and self.audio is not None:
             self.audio.stop()
             self._start_audio()
