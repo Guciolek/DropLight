@@ -2,8 +2,8 @@
 
 - :func:`build` / :func:`from_audio_file`: analyse the WHOLE song (beats + parts from the teacher
   :func:`droplight.features.labels`) plus an envelope used for matching (bass and overall hits every ~23 ms).
-- :func:`fetch` : find the song on YouTube (YouTube Music id from the media content id, or a search by title
-  with matching duration +-4 s), download, analyse, cache as ``<cache_dir>/<video_id>.json``.
+- :func:`fetch` : legacy YouTube-only lookup (kept for compatibility); the engine uses
+  :func:`droplight.sources.resolver.fetch` (local files, media servers, YouTube Music, YouTube, SoundCloud).
 - :class:`ScenarioTracker`: compares what the audio input hears with the song envelope around the position
   reported by Home Assistant, finds the exact offset (engine clock -> song time) and provides song parts ahead
   of time (e.g. the exact time of the next drop).
@@ -36,6 +36,25 @@ def _envelope(k, e):
     dk = np.maximum(0, np.diff(k, prepend=k[0]))
     de = np.maximum(0, np.diff(e, prepend=e[0]))
     return np.stack([dk, de, e - np.convolve(e, np.ones(43) / 43, mode="same")]).astype(np.float32)
+
+
+def _ncc_scan(features, fl, i0, i1):
+    """res[j] = mean(fl * zscore(features[:, i0 + j : i0 + j + n])) for j in 0..i1-i0-1 (FFT, vectorised).
+    fl: live features already z-scored per row, shape [rows, n]."""
+    rows, n = fl.shape
+    m = i1 - i0
+    seg = np.asarray(features[:, i0:i1 + n - 1], np.float64)
+    nfft = 1 << int(np.ceil(np.log2(seg.shape[1] + n)))
+    res = np.zeros(m)
+    for r in range(rows):
+        x = seg[r]
+        c = np.fft.irfft(np.fft.rfft(x, nfft) * np.conj(np.fft.rfft(np.asarray(fl[r], np.float64), nfft)), nfft)[:m]
+        cs = np.concatenate([[0.0], np.cumsum(x)])
+        cs2 = np.concatenate([[0.0], np.cumsum(x * x)])
+        mean = (cs[n:n + m] - cs[:m]) / n
+        var = np.maximum((cs2[n:n + m] - cs2[:m]) / n - mean ** 2, 0.0)
+        res += c / (np.sqrt(var) + 1e-6)
+    return (res / (rows * n)).astype(np.float32)
 
 
 # ---------------------------------------------------------------- building a scenario
@@ -153,13 +172,12 @@ def search_youtube(title, artist="", duration=None, n=5):
                 cands.append((p[0], float(p[1]), p[2] if len(p) > 2 else ""))
     if not cands:
         return None
-    if duration:
-        cands.sort(key=lambda x: abs(x[1] - duration))
-        if abs(cands[0][1] - duration) > DURATION_TOLERANCE_S:
-            log.info("no result with matching duration for %r (%.0f s): %s", q, duration,
-                     [round(c[1]) for c in cands])
-            return None
-    return cands[0][0]
+    from .sources.matching import Candidate, rank
+    ranked = rank([Candidate("youtube", c[0], title=c[2], duration=c[1]) for c in cands], title, artist, duration)
+    if not ranked:
+        log.info("no matching result for %r (%s s): %s", q, duration, [(c[2], round(c[1])) for c in cands])
+        return None
+    return ranked[0].id
 
 
 def download_audio(video_id, out_dir, ytmusic=False):
@@ -299,6 +317,7 @@ class ScenarioTracker:
         self.confidence = 0.0
         self.last_match = 0.0
         self.last_ok = 0.0
+        self._hyp = []             # whole-song search: candidate offsets
 
     def set(self, d):
         d = normalize(d)
@@ -311,12 +330,14 @@ class ScenarioTracker:
             (float(self.beats[i]), int(self.parts[i])) for i in range(1, len(self.parts))
             if self.parts[i] != self.parts[i - 1]] if len(self.parts) else []
         self.delta, self.confidence = None, 0.0
+        self._hyp = []
 
     def position(self, pos, pos_unix, playing):
         self.pos = (float(pos), float(pos_unix), bool(playing))
 
     def clear(self):
         self.d, self.delta, self.pos, self.confidence = None, None, None, 0.0
+        self._hyp = []
 
     @property
     def name(self):
@@ -338,7 +359,9 @@ class ScenarioTracker:
 
     def match(self, t_engine, t_unix, live=None):
         """Every ~2 s: search the offset. Returns True when the scenario is locked.
-        live: copy of self.live taken under the engine lock (matching runs outside the audio thread)."""
+        live: copy of self.live taken under the engine lock (matching runs outside the audio thread).
+        Without any position from a player (song recognised by sound, or no position yet) the whole song is
+        searched; ambiguous places (repeated choruses) are resolved over several rounds."""
         live = list(self.live) if live is None else live
         if self.d is None or len(live) < self.WINDOW_S / PERIOD:
             return self.active(t_unix)
@@ -349,23 +372,25 @@ class ScenarioTracker:
         le = np.array([x[2] for x in L], np.float32)
         f_live = _envelope(lk, le)
         n = f_live.shape[1]
+        glob = False
         if self.delta is not None:
             center, span = lt[0] + self.delta, 1.5
         else:
             p = self.player_position(t_unix)
             if p is None:
-                return False
-            center, span = p - (t_engine - lt[0]), self.SEARCH_S
+                glob = True
+                center, span = 0.0, 1e9
+            else:
+                center, span = p - (t_engine - lt[0]), self.SEARCH_S
         i0 = max(0, int((center - span) / PERIOD))
         i1 = min(self.features.shape[1] - n, int((center + span) / PERIOD))
         if i1 <= i0:
             return self.active(t_unix)
         fl = (f_live - f_live.mean(1, keepdims=True)) / (f_live.std(1, keepdims=True) + 1e-6)
-        res = np.empty(i1 - i0, np.float32)
-        for j, i in enumerate(range(i0, i1)):
-            fs = self.features[:, i:i + n]
-            fs = (fs - fs.mean(1, keepdims=True)) / (fs.std(1, keepdims=True) + 1e-6)
-            res[j] = float((fl * fs).mean())
+        res = _ncc_scan(self.features, fl, i0, i1)
+        if glob:
+            self._match_global(res, i0, float(lt[0]), t_unix)
+            return self.active(t_unix)
         j = int(res.argmax())
         best = float(res[j])
         # unambiguous: the second peak must be farther than 0.3 s
@@ -384,6 +409,48 @@ class ScenarioTracker:
                 self.delta = 0.7 * self.delta + 0.3 * new
             self.confidence, self.last_ok = best, t_unix
         return self.active(t_unix)
+
+    def _match_global(self, res, i0, lt0, t_unix):
+        """Whole-song search without a prior. A clear single peak locks at once; otherwise the candidate offsets
+        (song time - engine time, constant while the song plays) are tracked and the one that keeps matching
+        wins after a few rounds."""
+        sep = int(0.3 / PERIOD)
+        order = np.argsort(-res)
+        peaks = []
+        for j in order[:400]:
+            if res[j] < self.THRESHOLD * 0.75 or len(peaks) >= 6:
+                break
+            if all(abs(int(j) - q) > sep for q, _ in peaks):
+                peaks.append((int(j), float(res[j])))
+        if not peaks:
+            return
+        if peaks[0][1] >= self.THRESHOLD + 0.05 and peaks[0][1] - (peaks[1][1] if len(peaks) > 1 else 0) >= 0.08:
+            self._lock((i0 + peaks[0][0]) * PERIOD - lt0, peaks[0][1], t_unix)
+            return
+
+        def score_at(delta):
+            j = int(round((delta + lt0) / PERIOD)) - i0
+            lo, hi = max(0, j - 3), min(len(res), j + 4)
+            return float(res[lo:hi].max()) if hi > lo else 0.0
+
+        for h in self._hyp:
+            h["scores"].append(score_at(h["delta"]))
+        for j, s in peaks:
+            d = (i0 + j) * PERIOD - lt0
+            if not any(abs(h["delta"] - d) < 0.35 for h in self._hyp):
+                self._hyp.append({"delta": d, "scores": [s]})
+        for h in self._hyp:
+            h["scores"] = h["scores"][-4:]
+        self._hyp = sorted(self._hyp, key=lambda h: -np.mean(h["scores"][-3:]))[:12]
+        top = self._hyp[0]
+        m1 = float(np.mean(top["scores"][-3:]))
+        m2 = float(np.mean(self._hyp[1]["scores"][-3:])) if len(self._hyp) > 1 else 0.0
+        if len(top["scores"]) >= 3 and m1 >= self.THRESHOLD and m1 - m2 >= 0.04:
+            self._lock(top["delta"], top["scores"][-1], t_unix)
+
+    def _lock(self, delta, conf, t_unix):
+        self.delta, self.confidence, self.last_ok = float(delta), float(conf), t_unix
+        self._hyp = []
 
     def active(self, t_unix):
         if self.delta is not None and t_unix - self.last_ok > self.TIMEOUT_S:

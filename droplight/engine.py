@@ -4,7 +4,12 @@ Threads:
 - audio thread (droplight.audio) calls :meth:`Engine.feed` for every 512-sample block,
 - light thread renders frames at ``show.fps`` and sends them to the outputs,
 - housekeeping thread: scenario matching every 2 s, keeping WLED devices powered while the show runs,
-- scenario fetch threads (one per new song, started by :meth:`Engine.media`).
+- scenario fetch threads (one per new song, started by :meth:`Engine.media`),
+- Spotify poller (when an account is connected) and recognition threads (when enabled).
+
+Now-playing info comes from ``POST /api/media`` (Home Assistant integration or any client), the Spotify Web API
+(:mod:`droplight.sources.spotify`) or recognition by sound (:mod:`droplight.sources.recognition`); all of them go
+through :meth:`Engine.media`.
 
 Tests can drive the engine without any threads: call :meth:`feed` with audio blocks and
 :meth:`render_at` with show-clock times.
@@ -13,7 +18,9 @@ from __future__ import annotations
 
 import base64
 import copy
+import inspect
 import logging
+import os
 import threading
 import time
 
@@ -26,17 +33,23 @@ from .analysis import Analyzer
 from .effects import EFFECTS, GROUPS, PALETTES
 from .hybrid import Hybrid
 from .outputs import OutputManager
+from .analysis import SR
 from .scenario import ScenarioTracker
-from .scenario import fetch as scenario_fetch
 from .sequencer import LayoutTest, PreviewDriver, Sequencer
+from .sources.recognition import RecognitionManager
+from .sources.resolver import fetch as scenario_fetch
+from .sources.spotify import SpotifyClient, SpotifyError
 
 log = logging.getLogger("droplight")
 
 
 class Engine:
     SEEK_S = 4.0       # player position this far from the locked song time = seek -> re-match
+    # how the current song was identified -> source class (a "stopped" message only clears its own class)
+    SOURCE_CLASS = {"home_assistant": "player", "api": "player", "spotify": "spotify", "recognition": "recognition"}
+
     def __init__(self, cfg=None, config_path=None, model_path=None, fetcher=scenario_fetch, seed=None,
-                 use_model=True):
+                 use_model=True, spotify_http=None, recognizers=None):
         self.cfg = cfgmod.merge_defaults(cfg if cfg is not None else cfgmod.default_config())
         errs = cfgmod.validate(self.cfg)
         if errs:
@@ -70,10 +83,18 @@ class Engine:
         self.last_frame = np.zeros((self.geo.n, 3), np.uint8)
         # song / media player
         self.song_key = None
-        self.song = {"title": None, "artist": None, "status": "idle", "duration": None}
+        self.song = {"title": None, "artist": None, "status": "idle", "duration": None, "match": None}
         self.media_pos = None
+        self.song_source = None          # home_assistant | api | spotify | recognition
+        self.last_player_info = None     # unix time of the last "playing" info from HA / API / Spotify
+        self.ready_since = None
         self._fetch_gen = 0
         self.wall_clock = time.time      # unix clock (overridable in tests / offline runs)
+        self._spotify_http = spotify_http
+        self.spotify = None
+        self._make_spotify()
+        self.recognition = RecognitionManager(SR, clock=lambda: self.wall_clock(), recognizers=recognizers)
+        self.recognition.configure(self.cfg["recognition"])
         self._stop = threading.Event()
         self._threads = []
 
@@ -86,6 +107,7 @@ class Engine:
             self._spawn(self._light_loop, "droplight-lights")
         if housekeeping:
             self._spawn(self._housekeeping_loop, "droplight-house")
+            self._spawn(self._spotify_loop, "droplight-spotify")
 
     def _spawn(self, fn, name):
         th = threading.Thread(target=fn, name=name, daemon=True)
@@ -113,6 +135,7 @@ class Engine:
     def feed(self, block):
         """Process one HOP-sample float32 block (called from the audio thread or tests)."""
         block = np.asarray(block, np.float32)
+        self.recognition.push(block)
         now = time.monotonic()
         peak = float(np.abs(block).max()) if len(block) else 0.0
         with self.lock:
@@ -236,6 +259,7 @@ class Engine:
         while not self._stop.wait(2.0):
             try:
                 self.match_scenario()
+                self.check_recognition()
                 if (self.cfg["show"]["enabled"] or self.overlay_active()) and time.monotonic() - last_power > 5:
                     last_power = time.monotonic()
                     self.outputs.power_on()
@@ -248,6 +272,103 @@ class Engine:
         with self.lock:
             live, t = list(self.tracker.live), self.analyzer.t
         return self.tracker.match(t, self.wall_clock(), live)
+
+    # ------------------------------------------------------------------ recognition by sound
+    def check_recognition(self):
+        """Housekeeping: start a recognition when nothing tells us what plays (see RecognitionManager.due)."""
+        rm = self.recognition
+        if not rm.enabled or rm.busy:
+            return False
+        now = self.wall_clock()
+        with self.lock:
+            synced = bool(self.cfg["scenario"]["enabled"] and self.tracker.active(now))
+            ctx = dict(last_player_info=self.last_player_info, song_by_recognition=self.song_source == "recognition"
+                       and self.song["title"] is not None, has_song=self.song["title"] is not None, synced=synced,
+                       ready_since=self.ready_since,
+                       sound_recent=self.last_sound is not None and time.monotonic() - self.last_sound < 3.0)
+        if not rm.due(now, **ctx):
+            return False
+        rm.busy = True
+        threading.Thread(target=self._recognize, name="droplight-recognize", daemon=True).start()
+        return True
+
+    def _recognize(self):
+        try:
+            m = self.recognition.run()
+            if m:
+                self.apply_recognition(m)
+        except Exception:
+            log.exception("recognition failed")
+        finally:
+            self.recognition.busy = False
+
+    def apply_recognition(self, m):
+        with self.lock:
+            if self.last_player_info is not None and self.wall_clock() - self.last_player_info < \
+                    float(self.cfg["recognition"]["idle_s"]):
+                return                      # a player started reporting meanwhile: it wins
+        self.media(m)
+
+    # ------------------------------------------------------------------ Spotify
+    def _token_path(self):
+        base = os.path.dirname(os.path.abspath(self.config_path)) if self.config_path else \
+            os.path.dirname(str(cfgmod.DEFAULT_CONFIG_PATH))
+        return os.path.join(base, "spotify_token.json")
+
+    def _make_spotify(self):
+        cid = self.cfg["spotify"]["client_id"]
+        if self.spotify is not None and self.spotify.client_id == cid.strip():
+            return self.spotify
+        kw = {"http": self._spotify_http} if self._spotify_http else {}
+        self.spotify = SpotifyClient(cid, self._token_path(), clock=lambda: self.wall_clock(), **kw)
+        return self.spotify
+
+    def spotify_auth_url(self, client_id=None):
+        if client_id is not None and client_id.strip() != self.cfg["spotify"]["client_id"]:
+            self.cfg["spotify"]["client_id"] = client_id.strip()
+            self._save()
+        return self._make_spotify().auth_url()
+
+    def spotify_callback(self, url):
+        return self._make_spotify().callback(url)
+
+    def spotify_status(self):
+        st = self._make_spotify().status()
+        st["client_id"] = self.cfg["spotify"]["client_id"]
+        return st
+
+    def spotify_disconnect(self):
+        sp = self._make_spotify()
+        sp.disconnect()
+        self.media({"state": "idle", "source": "spotify"})
+        return self.spotify_status()
+
+    def poll_spotify(self):
+        """One poll of the Spotify now-playing endpoint (called every spotify.poll_s by the poller thread)."""
+        sp = self.spotify
+        if sp is None or not sp.connected or not sp.client_id:
+            return None
+        m = sp.currently_playing()
+        if m is not None:
+            self.media(m)
+        return m
+
+    def _spotify_loop(self):
+        delay = 1.0
+        while not self._stop.wait(delay):
+            delay = float(self.cfg["spotify"]["poll_s"])
+            try:
+                self.poll_spotify()
+            except SpotifyError as e:
+                log.warning("Spotify: %s", e)
+                if self.spotify is not None:
+                    self.spotify.last_error = str(e)
+                delay = 30.0
+            except Exception as e:                       # network errors: try again later
+                log.info("Spotify poll failed: %s", e)
+                if self.spotify is not None:
+                    self.spotify.last_error = str(e)
+                delay = 15.0
 
     # ------------------------------------------------------------------ state
     def state(self) -> dict:
@@ -273,7 +394,12 @@ class Engine:
                          "source": "scenario" if synced else "live", "synced": synced,
                          "confidence": round(float(tr.confidence), 2),
                          "position": None if pos is None else round(float(pos), 1),
-                         "status": self.song["status"]},
+                         "status": self.song["status"],
+                         "match": self.song.get("match"),
+                         "identified_by": self.song_source if self.song["title"] else None},
+                "sources": {"spotify": bool(self.spotify and self.spotify.connected),
+                            "recognition": self.recognition.enabled,
+                            "listening": bool(self.recognition.busy)},
                 "preview": self.preview.effect_id if self.preview else None,
                 "layout_test": self.layout_test is not None,
                 "audio": {"backend": getattr(self.audio, "running_backend", None),
@@ -347,11 +473,17 @@ class Engine:
             self.layout_test = LayoutTest(self.geo, time.monotonic())
             return self.layout_test.seconds
 
-    # ------------------------------------------------------------------ media player (from Home Assistant)
+    # ------------------------------------------------------------------ now playing (HA / API / Spotify / recognition)
     def media(self, m: dict):
+        """Now-playing info. Fields: title, artist, duration, position, position_updated_at, state, content_id,
+        url (local path / file:// / http(s) stream / YouTube / SoundCloud), isrc, source."""
         state = (m.get("state") or "").lower()
         title = (m.get("title") or "").strip()
         artist = (m.get("artist") or "").strip()
+        source = m.get("source") or ("home_assistant" if m.get("entity_id") else "api")
+        if source not in self.SOURCE_CLASS:
+            source = "api"
+        cls = self.SOURCE_CLASS[source]
         duration = m.get("duration")
         try:
             duration = float(duration) if duration is not None else None
@@ -363,18 +495,30 @@ class Engine:
             pu = m.get("position_updated_at")
             pu = self.wall_clock() if pu is None else pu
             with self.lock:
-                if key != self.song_key:
+                if cls != "recognition":
+                    self.last_player_info = self.wall_clock()
+                same = key == self.song_key
+                if not same and cls == "recognition" and self.song["title"] and \
+                        title.casefold() == self.song["title"].casefold() and \
+                        artist.casefold() == (self.song["artist"] or "").casefold():
+                    same = True                       # recognised again (duration unknown): same song
+                if not same:
                     self.song_key = key
+                    self.song_source = source
                     self.tracker.clear()
                     self.media_pos = None
-                    self.song = {"title": title, "artist": artist, "status": "idle", "duration": duration}
+                    self.ready_since = None
+                    self.song = {"title": title, "artist": artist, "status": "idle", "duration": duration,
+                                 "match": None}
                     self._fetch_gen += 1
                     if self.cfg["scenario"]["enabled"] and self.fetcher is not None:
                         gen = self._fetch_gen
                         threading.Thread(target=self._fetch, args=(gen, title, artist, duration,
                                                                    m.get("content_id") or ""),
+                                         kwargs={"url": m.get("url") or "", "isrc": m.get("isrc") or ""},
                                          name="droplight-fetch", daemon=True).start()
-                if pos is not None:
+                synced_now = self.tracker.active(self.wall_clock())
+                if pos is not None and not (cls == "recognition" and synced_now):
                     try:
                         self.media_pos = (float(pos), float(pu), state == "playing")
                         self.tracker.position(*self.media_pos)
@@ -391,22 +535,37 @@ class Engine:
                     self.tracker.position(*self.media_pos)
         else:
             with self.lock:
+                cur = self.SOURCE_CLASS.get(self.song_source) if self.song["title"] else None
+                if cur is not None and cur != cls:
+                    return                  # e.g. Spotify idle must not stop a song reported by Home Assistant
                 self.song_key = None
+                self.song_source = None
                 self._fetch_gen += 1
                 self.tracker.clear()
                 self.media_pos = None
-                self.song = {"title": None, "artist": None, "status": "idle", "duration": None}
+                self.ready_since = None
+                self.song = {"title": None, "artist": None, "status": "idle", "duration": None, "match": None}
 
-    def _fetch(self, gen, title, artist, duration, content_id):
+    def _call_fetcher(self, title, artist, duration, content_id, status, url="", isrc=""):
         sc = self.cfg["scenario"]
+        args = (title, artist, duration, content_id, sc["cache_dir"], sc["max_length_s"], status)
+        try:
+            params = inspect.signature(self.fetcher).parameters
+            extended = "sc_cfg" in params or any(p.kind == p.VAR_KEYWORD for p in params.values())
+        except (TypeError, ValueError):
+            extended = False
+        if extended:
+            return self.fetcher(*args, url=url, isrc=isrc, sc_cfg=copy.deepcopy(sc))
+        return self.fetcher(*args)                   # simple fetchers (tests, custom integrations)
 
+    def _fetch(self, gen, title, artist, duration, content_id, url="", isrc=""):
         def status(s):
             with self.lock:
                 if gen == self._fetch_gen:
                     self.song["status"] = s
 
         try:
-            d = self.fetcher(title, artist, duration, content_id, sc["cache_dir"], sc["max_length_s"], status)
+            d = self._call_fetcher(title, artist, duration, content_id, status, url, isrc)
         except Exception as e:
             log.warning("scenario for %r failed: %s", title, e)
             status("error")
@@ -414,10 +573,18 @@ class Engine:
         with self.lock:
             if gen != self._fetch_gen or not d:
                 return
-            self.tracker.set(d)
+            try:
+                self.tracker.set(d)
+            except Exception as e:                   # a broken / truncated cached scenario
+                log.warning("scenario for %r is invalid: %s", title, e)
+                self.tracker.clear()
+                self.song["status"] = "error"
+                return
             if self.media_pos is not None:
                 self.tracker.position(*self.media_pos)
             self.song["status"] = "ready"
+            self.song["match"] = d.get("match")
+            self.ready_since = self.wall_clock()
         log.info("scenario loaded: %s", d.get("name"))
 
     # ------------------------------------------------------------------ configuration
@@ -452,6 +619,8 @@ class Engine:
             if not merged["scenario"]["enabled"]:
                 self.tracker.clear()
                 self.song["status"] = "idle"
+            self._make_spotify()
+            self.recognition.configure(merged["recognition"])
         if s["enabled"] != old["show"]["enabled"]:
             threading.Thread(target=self.outputs.power_on if s["enabled"] else self.outputs.restore,
                              daemon=True).start()

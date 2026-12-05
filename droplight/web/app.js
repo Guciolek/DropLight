@@ -23,6 +23,9 @@ let effects = [];
 let geometry = null;
 let audioDevices = [];
 let previewTimer = null;
+let spotifyStatus = null;
+const PROVIDERS = ["local", "ytmusic", "youtube", "soundcloud"];
+const SPOTIFY_REDIRECT = "http://127.0.0.1:8899/callback";
 
 // ---------- helpers ----------
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -153,6 +156,13 @@ function renderState() {
   $("#song-conf").style.width = (conf * 100).toFixed(0) + "%";
   $("#song-conf-txt").textContent = song.confidence == null ? "–" : (conf * 100).toFixed(0) + "%";
   $("#song-pos").textContent = fmtTime(song.position);
+  const via = $("#song-via");
+  via.hidden = !song.identified_by;
+  via.textContent = song.identified_by ? t("song.via." + song.identified_by) : "";
+  const m = song.match;
+  $("#song-match").textContent = m && m.provider ? t("song.match", {
+    p: t("prov." + m.provider), t: m.title || "—",
+    s: m.score == null ? "–" : Math.round(Math.max(0, Math.min(1, num(m.score))) * 100) + "%" }) : "";
 
   const part = $("#st-part");
   part.textContent = s.part ? t("part." + s.part) : "–";
@@ -286,6 +296,7 @@ async function loadConfig() {
     $("#save-errors").innerHTML = "";
     $("#save-msg").textContent = "";
     renderConfig();
+    loadSpotifyStatus();
   } catch (e) { toast(t("err.request") + ": " + e.message, true); }
 }
 
@@ -307,6 +318,11 @@ function ensureCfgShape() {
   cfg.audio = cfg.audio || {};
   cfg.show = cfg.show || {};
   cfg.scenario = cfg.scenario || {};
+  if (!Array.isArray(cfg.scenario.providers)) cfg.scenario.providers = PROVIDERS.slice();
+  if (!Array.isArray(cfg.scenario.library_dirs)) cfg.scenario.library_dirs = [];
+  cfg.scenario.jellyfin = cfg.scenario.jellyfin || { url: "", api_key: "" };
+  cfg.spotify = cfg.spotify || { client_id: "", poll_s: 3 };
+  cfg.recognition = cfg.recognition || { enabled: false, acoustid_key: "", shazam: false };
 }
 
 function renderConfig() {
@@ -342,6 +358,122 @@ function renderConfig() {
     if (i.type === "checkbox") i.checked = !!v; else i.value = v ?? "";
   });
   $("#cfg-language").value = cfg.language || "pl";
+  renderSources();
+}
+
+// ---------- music sources ----------
+function providerOrder() {
+  const on = cfg.scenario.providers.filter(p => PROVIDERS.includes(p));
+  return [...on.map(p => ({ id: p, on: true })), ...PROVIDERS.filter(p => !on.includes(p)).map(p => ({ id: p, on: false }))];
+}
+
+function setProviderOrder(list) {
+  cfg.scenario.providers = list.filter(x => x.on).map(x => x.id);
+  setDirty(true);
+  renderProviders();
+}
+
+function renderProviders() {
+  const box = $("#src-providers");
+  box.innerHTML = "";
+  const list = providerOrder();
+  list.forEach((p, i) => {
+    const move = (d) => { const j = i + d; if (j < 0 || j >= list.length) return; [list[i], list[j]] = [list[j], list[i]]; setProviderOrder(list); };
+    box.append(el("div", { class: "prov-row" },
+      el("input", { type: "checkbox", class: "switch", checked: p.on, "aria-label": t("prov." + p.id),
+        onchange: e => { p.on = e.target.checked; setProviderOrder(list); } }),
+      el("span", { class: "prov-name", text: (i + 1) + ". " + t("prov." + p.id) }),
+      el("button", { class: "btn ghost small-btn", text: t("src.up"), disabled: i === 0, onclick: () => move(-1) }),
+      el("button", { class: "btn ghost small-btn", text: t("src.down"), disabled: i === list.length - 1, onclick: () => move(1) })));
+  });
+}
+
+function renderSpotifySteps() {
+  const ol = $("#sp-steps");
+  ol.innerHTML = "";
+  for (let i = 1; i <= 7; i++) ol.append(el("li", { text: t("src.spotify.step" + i, { uri: SPOTIFY_REDIRECT }) }));
+}
+
+function renderSpotifyStatus() {
+  const box = $("#sp-status");
+  const st = spotifyStatus;
+  box.className = "small";
+  if (!st) { box.textContent = ""; return; }
+  if (st.connected) {
+    box.className = "small ok-text";
+    box.textContent = t("src.spotify.connected") + (st.last_error ? " — " + t("src.spotify.error", { e: st.last_error }) : "");
+  } else {
+    box.textContent = t("src.spotify.not_connected");
+  }
+  $("#sp-disconnect").classList.toggle("hidden", !st.connected);
+}
+
+async function loadSpotifyStatus() {
+  try { spotifyStatus = await api("spotify/status"); } catch (_) { spotifyStatus = null; }
+  renderSpotifyStatus();
+  try {
+    const r = await api("recognition/status");
+    const box = $("#rec-status");
+    if (r && r.last_error) box.textContent = t("src.rec.error", { e: r.last_error });
+    else if (r && r.last_result) box.textContent = t("src.rec.status", { r: (r.last_result.artist ? r.last_result.artist + " – " : "") + r.last_result.title });
+    else box.textContent = "";
+  } catch (_) { /* older engine */ }
+}
+
+function renderSources() {
+  renderProviders();
+  renderSpotifySteps();
+  $("#src-library").value = (cfg.scenario.library_dirs || []).join("\n");
+  $("#src-jf-url").value = cfg.scenario.jellyfin.url || "";
+  $("#src-jf-key").value = cfg.scenario.jellyfin.api_key || "";
+  $("#sp-client-id").value = cfg.spotify.client_id || "";
+  $("#rec-acoustid").value = cfg.recognition.acoustid_key || "";
+  renderSpotifyStatus();
+}
+
+async function spotifyConnect() {
+  const cid = $("#sp-client-id").value.trim();
+  if (!cid) { toast(t("src.spotify.need_id"), true); return; }
+  try {
+    const r = await api("spotify/auth_url", "POST", { client_id: cid });
+    if (!r || !r.ok) throw new Error((r && r.errors || []).join("; "));
+    if (cfg) cfg.spotify.client_id = cid;      // the engine stored it already
+    $("#sp-auth-link").href = r.url;
+    $("#sp-auth").classList.remove("hidden");
+    window.open(r.url, "_blank", "noopener");
+  } catch (e) { toast(t("src.spotify.error", { e: e.message }), true); }
+}
+
+async function spotifyFinish() {
+  const url = $("#sp-callback-url").value.trim();
+  if (!url) return;
+  try {
+    const r = await api("spotify/callback", "POST", { url });
+    if (!r || !r.ok) throw new Error((r && r.errors || []).join("; "));
+    spotifyStatus = r;
+    $("#sp-auth").classList.add("hidden");
+    $("#sp-callback-url").value = "";
+    renderSpotifyStatus();
+    toast(t("src.spotify.connected"));
+  } catch (e) { toast(t("src.spotify.error", { e: e.message }), true); }
+}
+
+async function spotifyDisconnect() {
+  try { spotifyStatus = await api("spotify/disconnect", "POST"); renderSpotifyStatus(); }
+  catch (e) { toast(t("err.request") + ": " + e.message, true); }
+}
+
+function bindSources() {
+  $("#src-library").addEventListener("input", e => {
+    cfg.scenario.library_dirs = e.target.value.split("\n").map(x => x.trim()).filter(Boolean); setDirty(true);
+  });
+  $("#src-jf-url").addEventListener("input", e => { cfg.scenario.jellyfin.url = e.target.value.trim(); setDirty(true); });
+  $("#src-jf-key").addEventListener("input", e => { cfg.scenario.jellyfin.api_key = e.target.value.trim(); setDirty(true); });
+  $("#sp-client-id").addEventListener("input", e => { cfg.spotify.client_id = e.target.value.trim(); setDirty(true); });
+  $("#rec-acoustid").addEventListener("input", e => { cfg.recognition.acoustid_key = e.target.value.trim(); setDirty(true); });
+  $("#sp-connect").addEventListener("click", spotifyConnect);
+  $("#sp-finish").addEventListener("click", spotifyFinish);
+  $("#sp-disconnect").addEventListener("click", spotifyDisconnect);
 }
 
 function numField(labelKey, value, onChange, attrs = {}) {
@@ -480,6 +612,7 @@ function bindSettings() {
   $("#save-config").addEventListener("click", saveConfig);
   $("#reload-config").addEventListener("click", loadConfig);
   $("#test-layout").addEventListener("click", testLayout);
+  bindSources();
 }
 
 // ---------- effects ----------

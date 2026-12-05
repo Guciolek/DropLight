@@ -126,7 +126,7 @@ main { width: 100%; max-width: 980px; margin: 0 auto; padding: 16px; flex: 1; }
 
 /* forms */
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--muted); margin-bottom: 8px; }
-input[type=text], input[type=number], select {
+input[type=text], input[type=number], input[type=password], textarea, select {
   background: #0c0f17; color: var(--text); border: 1px solid var(--line); border-radius: 8px;
   padding: 9px 10px; font: inherit; width: 100%; min-width: 0;
 }
@@ -211,3 +211,15 @@ input[type=range] { flex: 1; accent-color: var(--accent); height: 28px; }
 @media (max-width: 420px) {
   .fields2, .fields3 { grid-template-columns: 1fr; }
 }
+
+/* music sources */
+textarea { font-family: inherit; resize: vertical; }
+.subcard h3 { margin: 0 0 8px; font-size: 15px; }
+.prov-row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.prov-row:last-child { border-bottom: 0; }
+.prov-row .prov-name { flex: 1; }
+.prov-row .btn { padding: 4px 10px; min-width: 0; }
+.steps { padding-left: 20px; margin: 6px 0 10px; line-height: 1.5; }
+.steps code, .mono-box { font-family: ui-monospace, monospace; background: #0a0c12; padding: 1px 5px; border-radius: 4px; word-break: break-all; }
+.btn-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 6px 0; }
+.ok-badge { color: var(--good, #3ddc84); }

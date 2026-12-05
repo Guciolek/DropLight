@@ -156,6 +156,56 @@ async def media(request):
     return web.json_response({"ok": True})
 
 
+async def _blocking(fn, *args):
+    import asyncio
+    return await asyncio.get_running_loop().run_in_executor(None, fn, *args)
+
+
+def _err(msg, status=400):
+    return web.json_response({"ok": False, "errors": [msg]}, status=status)
+
+
+async def spotify_auth_url(request):
+    from .sources.spotify import SpotifyError
+    body = await _json_body(request)
+    cid = body.get("client_id") if isinstance(body, dict) else None
+    if cid is not None and not isinstance(cid, str):
+        return _err("client_id must be a string")
+    try:
+        url = _engine(request).spotify_auth_url(cid)
+    except SpotifyError as e:
+        return _err(str(e))
+    st = _engine(request).spotify_status()
+    return web.json_response({"ok": True, "url": url, "redirect_uri": st["redirect_uri"]})
+
+
+async def spotify_callback(request):
+    from .sources.spotify import SpotifyError
+    body = await _json_body(request)
+    url = body.get("url") if isinstance(body, dict) else None
+    if not isinstance(url, str) or not url.strip():
+        return _err("body must be {\"url\": \"<address after login>\"}")
+    try:
+        await _blocking(_engine(request).spotify_callback, url)
+    except SpotifyError as e:
+        return _err(str(e))
+    except OSError as e:
+        return _err(f"cannot reach Spotify: {e}", 502)
+    return web.json_response({"ok": True, **_engine(request).spotify_status()})
+
+
+async def spotify_status(request):
+    return web.json_response(_engine(request).spotify_status())
+
+
+async def spotify_disconnect(request):
+    return web.json_response({"ok": True, **_engine(request).spotify_disconnect()})
+
+
+async def recognition_status(request):
+    return web.json_response(_engine(request).recognition.status())
+
+
 def _web_dir(request) -> Path:
     return request.app[WEB_DIR_KEY]
 
@@ -201,6 +251,11 @@ def create_app(engine, web_dir: Path | None = None) -> web.Application:
     r.add_get("/api/audio_devices", audio_devices)
     r.add_post("/api/brightness", brightness)
     r.add_post("/api/media", media)
+    r.add_post("/api/spotify/auth_url", spotify_auth_url)
+    r.add_post("/api/spotify/callback", spotify_callback)
+    r.add_get("/api/spotify/status", spotify_status)
+    r.add_post("/api/spotify/disconnect", spotify_disconnect)
+    r.add_get("/api/recognition/status", recognition_status)
     r.add_get("/", index)
     r.add_get("/static/{path:.+}", static_file)
     r.add_get("/{path:[^/]+\\.[A-Za-z0-9]+}", static_file)      # e.g. /app.js, /style.css, /favicon.ico

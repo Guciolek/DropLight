@@ -23,9 +23,20 @@ DEFAULT_CONFIG: dict = {
     },
     "show": {"enabled": False, "brightness": 255, "fps": 40, "disabled_effects": [], "palettes": "all",
              "rotate_bars": 8, "buildup_bars": 4, "silence_off_s": 30},
-    "scenario": {"enabled": True, "max_length_s": 1200, "cache_dir": "~/.cache/droplight/scenarios"},
+    "scenario": {"enabled": True, "max_length_s": 1200, "cache_dir": "~/.cache/droplight/scenarios",
+                 # where the audio of the playing song is looked for, in this order
+                 "providers": ["local", "ytmusic", "youtube", "soundcloud"],
+                 "prefer_local": True,           # own files / Jellyfin before anything the player reports
+                 "library_dirs": [],             # music folders (tags read with mutagen)
+                 "jellyfin": {"url": "", "api_key": ""}},
+    # Spotify now-playing without Home Assistant (your own Spotify developer app, PKCE login in the panel)
+    "spotify": {"client_id": "", "poll_s": 3},
+    # recognising the song by sound when no player tells us what plays
+    "recognition": {"enabled": False, "acoustid_key": "", "shazam": False, "interval_s": 60, "clip_s": 10,
+                    "idle_s": 15},
     "api": {"port": 8793},
 }
+PROVIDERS = ("local", "ytmusic", "youtube", "soundcloud")
 
 LANGUAGES = ("pl", "en")
 AUDIO_BACKENDS = ("sounddevice", "arecord")
@@ -200,6 +211,39 @@ def validate(cfg) -> list[str]:
             errs.append("scenario.max_length_s: number > 0")
         if not isinstance(sc.get("cache_dir"), str) or not sc["cache_dir"]:
             errs.append("scenario.cache_dir: non-empty string")
+        pv = sc.get("providers")
+        if not isinstance(pv, list) or not all(isinstance(x, str) for x in pv):
+            errs.append(f"scenario.providers: list of {PROVIDERS}")
+        elif any(x not in PROVIDERS for x in pv) or len(set(pv)) != len(pv):
+            errs.append(f"scenario.providers: unknown or repeated providers (allowed: {PROVIDERS})")
+        if not isinstance(sc.get("prefer_local"), bool):
+            errs.append("scenario.prefer_local: must be true/false")
+        ld = sc.get("library_dirs")
+        if not isinstance(ld, list) or not all(isinstance(x, str) for x in ld):
+            errs.append("scenario.library_dirs: list of folder paths")
+        jf = sc.get("jellyfin")
+        if not isinstance(jf, dict) or not all(isinstance(jf.get(k, ""), str) for k in ("url", "api_key")):
+            errs.append("scenario.jellyfin: {\"url\": str, \"api_key\": str}")
+        elif jf.get("url") and not jf["url"].startswith(("http://", "https://")):
+            errs.append("scenario.jellyfin.url: must start with http:// or https://")
+
+    sp = sect("spotify")
+    if sp:
+        if not isinstance(sp.get("client_id"), str):
+            errs.append("spotify.client_id: string")
+        if not _is_num(sp.get("poll_s")) or not 1 <= sp["poll_s"] <= 60:
+            errs.append("spotify.poll_s: number 1..60")
+
+    rc = sect("recognition")
+    if rc:
+        for k in ("enabled", "shazam"):
+            if not isinstance(rc.get(k), bool):
+                errs.append(f"recognition.{k}: must be true/false")
+        if not isinstance(rc.get("acoustid_key"), str):
+            errs.append("recognition.acoustid_key: string")
+        for k, lo, hi in (("interval_s", 20, 3600), ("clip_s", 5, 30), ("idle_s", 5, 600)):
+            if not _is_num(rc.get(k)) or not lo <= rc[k] <= hi:
+                errs.append(f"recognition.{k}: number {lo}..{hi}")
 
     ap = sect("api")
     if ap and (not _is_int(ap.get("port")) or not 1 <= ap["port"] <= 65535):
@@ -227,6 +271,12 @@ def save(cfg: dict, path: str | os.PathLike | None = None) -> None:
     p = Path(path) if path else DEFAULT_CONFIG_PATH
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(p.suffix + ".tmp")
-    with open(tmp, "w", encoding="utf-8") as f:
+    # the config may hold API keys (Jellyfin, AcoustID): readable by the owner only
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
     os.replace(tmp, p)

@@ -48,7 +48,9 @@
           <span id="song-source" class="chip"></span>
           <span id="song-status" class="chip"></span>
           <span id="song-sync" class="chip"></span>
+          <span id="song-via" class="chip chip-info"></span>
         </div>
+        <div id="song-match" class="muted small"></div>
         <div class="conf-row">
           <span class="muted small" data-i18n="song.confidence"></span>
           <div class="bar"><div id="song-conf" class="bar-fill conf"></div></div>
@@ -157,6 +159,63 @@
           <input type="checkbox" class="switch" data-path="scenario.enabled"></label>
         <label class="field"><span data-i18n="set.scenario.max_length"></span>
           <input type="number" min="0" step="10" data-path="scenario.max_length_s"></label>
+      </div>
+
+      <div class="card" id="sources-card">
+        <h2 data-i18n="src.title"></h2>
+        <p class="muted small" data-i18n="src.hint"></p>
+        <div class="label" data-i18n="src.order"></div>
+        <div id="src-providers"></div>
+        <label class="switch-row"><span data-i18n="src.prefer_local"></span>
+          <input type="checkbox" class="switch" data-path="scenario.prefer_local"></label>
+        <label class="field"><span data-i18n="src.library_dirs"></span>
+          <textarea id="src-library" rows="3" placeholder="/music&#10;/mnt/nas/music"></textarea></label>
+        <p class="muted small" data-i18n="src.library_hint"></p>
+        <div class="subcard">
+          <h3 data-i18n="src.jellyfin"></h3>
+          <div class="grid fields2">
+            <label class="field"><span data-i18n="src.jellyfin.url"></span>
+              <input type="text" id="src-jf-url" placeholder="http://jellyfin.local:8096" autocomplete="off"></label>
+            <label class="field"><span data-i18n="src.jellyfin.key"></span>
+              <input type="password" id="src-jf-key" autocomplete="off"></label>
+          </div>
+          <p class="muted small" data-i18n="src.plex_hint"></p>
+        </div>
+        <div class="subcard">
+          <h3>Spotify</h3>
+          <p class="muted small" data-i18n="src.spotify.hint"></p>
+          <details>
+            <summary class="small" data-i18n="src.spotify.howto"></summary>
+            <ol class="small steps" id="sp-steps"></ol>
+          </details>
+          <label class="field"><span data-i18n="src.spotify.client_id"></span>
+            <input type="text" id="sp-client-id" autocomplete="off" spellcheck="false"></label>
+          <div class="btn-row">
+            <button id="sp-connect" class="btn" data-i18n="src.spotify.connect"></button>
+            <button id="sp-disconnect" class="btn ghost" data-i18n="src.spotify.disconnect"></button>
+          </div>
+          <div id="sp-auth" class="hidden">
+            <p class="small" data-i18n="src.spotify.open"></p>
+            <div class="btn-row"><a id="sp-auth-link" target="_blank" rel="noopener" class="btn primary" data-i18n="src.spotify.open_btn"></a></div>
+            <label class="field"><span data-i18n="src.spotify.paste"></span>
+              <input type="text" id="sp-callback-url" placeholder="http://127.0.0.1:8899/callback?code=…" autocomplete="off" spellcheck="false"></label>
+            <button id="sp-finish" class="btn primary" data-i18n="src.spotify.finish"></button>
+          </div>
+          <div id="sp-status" class="small"></div>
+        </div>
+        <div class="subcard">
+          <h3 data-i18n="src.rec"></h3>
+          <p class="muted small" data-i18n="src.rec.hint"></p>
+          <label class="switch-row"><span data-i18n="src.rec.enabled"></span>
+            <input type="checkbox" class="switch" data-path="recognition.enabled"></label>
+          <label class="field"><span data-i18n="src.rec.acoustid"></span>
+            <input type="password" id="rec-acoustid" autocomplete="off"></label>
+          <p class="muted small" data-i18n="src.rec.acoustid_hint"></p>
+          <label class="switch-row"><span data-i18n="src.rec.shazam"></span>
+            <input type="checkbox" class="switch" data-path="recognition.shazam"></label>
+          <p class="small warn-text" data-i18n="src.rec.shazam_warn"></p>
+          <div id="rec-status" class="muted small"></div>
+        </div>
       </div>
 
       <div class="card">
