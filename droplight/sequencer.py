@@ -117,6 +117,12 @@ class Sequencer:
                 self.bar_in_part += 1
                 if self.bar_in_part % self.rotate_bars == 0 and self.part in ("drop", "groove"):
                     self._new_phrase()
+                if self.part == "drop" and self.bar_in_part % 16 == 0:
+                    # a long drop: every 16 bars a fresh entry (new palette + one bar of hits), so a minute of
+                    # drop does not look like one long effect
+                    self.palette = self._other_palette()
+                    self.hit_t, self.after_pause = e["t"], False
+                    self.burst_s = 4 * 60.0 / max(60.0, self.bpm) * 0.5
             if self.part == "calm" and self.bar_in_part and self.bar_in_part % 16 == 0 and e["beat"] == 1:
                 self.palette = self._other_palette()
 

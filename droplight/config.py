@@ -23,7 +23,7 @@ DEFAULT_CONFIG: dict = {
     },
     "show": {"enabled": False, "brightness": 255, "fps": 40, "disabled_effects": [], "palettes": "all",
              "rotate_bars": 8, "buildup_bars": 4, "silence_off_s": 30},
-    "scenario": {"enabled": True, "max_length_s": 1200, "cache_dir": "~/.cache/droplight/scenarios",
+    "scenario": {"enabled": True, "max_length_s": 1200, "min_confidence": 0.55, "cache_dir": "~/.cache/droplight/scenarios",
                  # where the audio of the playing song is looked for, in this order
                  "providers": ["local", "ytmusic", "youtube", "soundcloud"],
                  "prefer_local": True,           # own files / Jellyfin before anything the player reports
@@ -215,6 +215,9 @@ def validate(cfg) -> list[str]:
             errs.append("scenario.enabled: must be true/false")
         if not _is_num(sc.get("max_length_s")) or sc["max_length_s"] <= 0:
             errs.append("scenario.max_length_s: number > 0")
+        mc = sc.get("min_confidence", 0.55)
+        if not _is_num(mc) or not 0 <= mc <= 1:
+            errs.append("scenario.min_confidence: number 0..1")
         if not isinstance(sc.get("cache_dir"), str) or not sc["cache_dir"]:
             errs.append("scenario.cache_dir: non-empty string")
         pv = sc.get("providers")

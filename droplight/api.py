@@ -78,6 +78,17 @@ async def off(request):
     return web.json_response(_engine(request).state())
 
 
+async def mark(request):
+    body = {}
+    if request.can_read_body:
+        try:
+            body = await request.json()
+        except Exception:
+            body = {}
+    note = body.get("note", "") if isinstance(body, dict) else ""
+    return web.json_response(await _blocking(_engine(request).mark, note))
+
+
 async def get_config(request):
     return web.json_response(_engine(request).get_config())
 
@@ -240,6 +251,7 @@ def create_app(engine, web_dir: Path | None = None) -> web.Application:
     r.add_get("/api/health", health)
     r.add_post("/api/on", on)
     r.add_post("/api/off", off)
+    r.add_post("/api/mark", mark)
     r.add_get("/api/config", get_config)
     r.add_put("/api/config", put_config)
     r.add_get("/api/effects", effects)

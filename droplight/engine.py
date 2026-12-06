@@ -18,6 +18,7 @@ Tests can drive the engine without any threads: call :meth:`feed` with audio blo
 from __future__ import annotations
 
 import base64
+from collections import deque
 import copy
 import inspect
 import logging
@@ -32,6 +33,7 @@ from . import config as cfgmod
 from . import geometry as geomod
 from .analysis import Analyzer
 from .effects import EFFECTS, GROUPS, PALETTES
+from .guard import ScenarioGuard
 from .hybrid import Hybrid
 from .lamps import LampManager, to_hex
 from .learning import Collector
@@ -67,6 +69,9 @@ class Engine:
         self.analyzer = Analyzer()
         self.hybrid = Hybrid()
         self.tracker = ScenarioTracker()
+        self.guard = ScenarioGuard(self.cfg["scenario"].get("min_confidence", 0.55))
+        self.scen_used = False
+        self.events = deque(maxlen=200)       # recent part changes (for marks from the phone)
         self.model = None
         if use_model:
             self.model = self._load_model(model_path or self.cfg.get("model_path") or None)
@@ -176,7 +181,9 @@ class Engine:
             events = A.process(block)
             tr.frame(A.t, *A.ke)
             out = []
-            scen = self.cfg["scenario"]["enabled"] and tr.active(self.wall_clock())
+            scen = bool(self.cfg["scenario"]["enabled"]) and tr.active(self.wall_clock())
+            was_reason = self.guard.reason
+            scen = self.guard.allowed(tr, A.t, scen)
             for e in events:
                 if e["type"] == "part":
                     h = hy.heuristic_event(e)
@@ -206,20 +213,77 @@ class Engine:
                         c = "calm"                  # buildup only in the last bars before the drop
                     elif seq.part == "pause" and left < 0.5:
                         c = "pause"                 # no flash between the silence and the drop
-                if c and c != seq.part:
-                    out.append({"type": "part", "t": A.t, "from": seq.part, "to": c, "scenario": True})
-                seq.drop_t = nd
+                bar_s = 4 * 60.0 / max(60.0, A.bpm or 140)
+                ov = self.guard.check(A.t, tr.part(A.t), hy.part, float(self.ai_drop), hy.has_model, bar_s,
+                                      self._scen_part_t(tr, A.t))
+                if ov:
+                    c, nd = ov, None
+                if self.guard.reason == "disagrees":      # scenario dropped just now: live listening takes over
+                    scen = False
+                    seq.drop_t = None
+                    if hy.part != seq.part:
+                        out.append({"type": "part", "t": A.t, "from": seq.part, "to": hy.part})
+                else:
+                    if c and c != seq.part:
+                        out.append({"type": "part", "t": A.t, "from": seq.part, "to": c,
+                                    "scenario": not ov, "live_veto": bool(ov)})
+                    seq.drop_t = nd
             else:
                 seq.drop_t = None
                 if self.scenario_was_active and hy.part != seq.part:
                     out.append({"type": "part", "t": A.t, "from": seq.part, "to": hy.part})
             self.scenario_was_active = scen
+            self.scen_used = scen
+            if self.guard.reason != was_reason and self.guard.reason and tr.d is not None:
+                log.info("scenario not used (%s, sync %.2f): listening only", self.guard.reason, self.guard.conf)
             for e in out:
                 seq.event(e)
                 if e["type"] == "part":
-                    log.info("part %s -> %s (%.0f BPM, %s)", e["from"], e["to"], A.bpm,
-                             "scenario" if e.get("scenario") else f"AI drop {self.ai_drop:.2f}")
+                    src = ("scenario" if e.get("scenario") else
+                           "live veto" if e.get("live_veto") else f"AI drop {self.ai_drop:.2f}")
+                    self.events.append((time.time(), e["from"], e["to"], src))
+                    log.info("part %s -> %s (%.0f BPM, %s)", e["from"], e["to"], A.bpm, src)
             return out
+
+    def mark(self, note: str = "") -> dict:
+        """"Something looks wrong right now": saves a snapshot (song, position, parts heard vs scripted, sync,
+        recent part changes) to ``marks.jsonl`` next to the learning folder, for later tuning. No audio is saved."""
+        import json
+        st = self.state()
+        with self.lock:
+            tr, now = self.tracker, time.time()
+            snap = {
+                "time": time.strftime("%Y-%m-%dT%H:%M:%S"), "note": str(note)[:300],
+                "song": st["song"], "part": st["part"], "effect": st["effect"], "bpm": st["bpm"],
+                "ai_drop": st["ai_drop"], "live_part": self.hybrid.part,
+                "scenario_part": tr.part(self.analyzer.t) if tr.active(self.wall_clock()) else None,
+                "guard": {"sync": round(self.guard.conf, 3), "reason": self.guard.reason,
+                          "override": self.guard.override},
+                "recent": [{"ago_s": round(now - ts, 1), "from": a, "to": b, "by": src}
+                           for ts, a, b, src in self.events if now - ts <= 90],
+            }
+        base = os.path.dirname(os.path.expanduser(self.cfg["learning"]["dir"]).rstrip("/")) or "."
+        path = os.path.join(base, "marks.jsonl")
+        try:
+            os.makedirs(base, exist_ok=True)
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(snap, ensure_ascii=False) + "\n")
+        except OSError as e:
+            log.warning("mark not saved: %s", e)
+            snap["error"] = str(e)
+        log.info("mark: %s @ %s (%s)", st["song"].get("title"), st["song"].get("position"), snap["note"] or "-")
+        return snap
+
+    @staticmethod
+    def _scen_part_t(tr, t_engine):
+        """Engine time at which the current scenario part started."""
+        tu = tr.song_time(t_engine)
+        last = None
+        for tz, _ in tr.changes:
+            if tz > tu:
+                break
+            last = tz
+        return t_engine if last is None else last - tr.delta
 
     # ------------------------------------------------------------------ rendering
     def show_time(self, now=None):
@@ -447,7 +511,8 @@ class Engine:
                 "audio_level": round(min(1.0, self.level), 3),
                 "ai_drop": round(float(self.ai_drop), 3),
                 "song": {"title": self.song["title"], "artist": self.song["artist"],
-                         "source": "scenario" if synced else "live", "synced": synced,
+                         "source": "scenario" if (synced and self.scen_used) else "live", "synced": synced,
+                         "scenario_off": self.guard.reason if synced else None,
                          "confidence": round(float(tr.confidence), 2),
                          "position": None if pos is None else round(float(pos), 1),
                          "status": self.song["status"],

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2
+- Scenario guard: a song scenario drives the show only when the sync is strong enough (`scenario.min_confidence`, default 0.55); live listening overrules a scripted drop / calm part after 2 bars of clear disagreement, and a scenario that keeps disagreeing (another version of the song, a shifted sync) is switched off for 30 s. Build-ups and pauses from the scenario are kept.
+- Long drops: every 16 bars a fresh entry (new palette and one bar of hits).
+- `POST /api/mark` ("something looks wrong"): saves a snapshot of the show state to `marks.jsonl` next to the learning folder.
+
 ## 0.2.1
 - New logo (two club moving heads with beams meeting in a drop): integration icon, panel and README.
 

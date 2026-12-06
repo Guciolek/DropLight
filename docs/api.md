@@ -22,6 +22,7 @@ Errors are returned as `{"ok": false, "errors": ["..."]}` with HTTP 400 (bad inp
 | GET | `/api/state` | – | current state, see below |
 | POST | `/api/on` | – | state (show on) |
 | POST | `/api/off` | – | state (show off) |
+| POST | `/api/mark` | `{"note": "..."}` (optional) | snapshot saved to `marks.jsonl` next to the learning folder ("something looks wrong right now": song, position, scripted vs heard part, sync, last 90 s of part changes) |
 | POST | `/api/brightness` | `{"value": 0..255}` | state |
 
 `GET /api/state`:
@@ -74,7 +75,7 @@ Changes from `PUT /api/config` apply at once, without a restart. Config example:
   },
   "show": {"enabled": false, "brightness": 255, "fps": 40, "disabled_effects": [], "palettes": "all",
            "rotate_bars": 8, "buildup_bars": 4, "silence_off_s": 30},
-  "scenario": {"enabled": true, "max_length_s": 1200, "cache_dir": "~/.cache/droplight/scenarios",
+  "scenario": {"enabled": true, "max_length_s": 1200, "min_confidence": 0.55, "cache_dir": "~/.cache/droplight/scenarios",
                "providers": ["local", "ytmusic", "youtube", "soundcloud"], "prefer_local": true,
                "library_dirs": [], "jellyfin": {"url": "", "api_key": ""}},
   "spotify": {"client_id": "", "poll_s": 3},
