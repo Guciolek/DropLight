@@ -830,6 +830,7 @@ async function init() {
   $$(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
   $$("#tab-dev [data-label]").forEach(b => b.addEventListener("click", () => devLabel(b.dataset.label, b)));
   setInterval(() => { pollDev(); pollDevNow(); }, 1000);
+  api("config").then(c => $("#tab-btn-dev").classList.toggle("hidden", !(c.dev && c.dev.enabled))).catch(() => {});
   $$(".lang button").forEach(b => b.addEventListener("click", () => setLang(b.dataset.lang)));
   $("#power").addEventListener("click", togglePower);
   bindSettings();
