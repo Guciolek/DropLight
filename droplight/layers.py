@@ -230,6 +230,9 @@ class LayerJob:
         self.on_update, self.on_done = on_update, on_done
         self._cancel = threading.Event()
         self.progress = 0.0
+        self.kind = "live"
+        self.started = time.time()
+        self.chunks = 0
 
     def cancel(self):
         self._cancel.set()
@@ -263,6 +266,7 @@ class LayerJob:
             for k in STEMS:
                 stems[k][:, f0:f1] = part[k]
             self.progress = (i + 1) / len(order)
+            self.chunks = i + 1
             if i + 1 < len(order):
                 self.on_update(_round(beat_layers(stems, beats)), self.progress)
         L = beat_layers(stems, beats)

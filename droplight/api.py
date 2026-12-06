@@ -78,6 +78,27 @@ async def off(request):
     return web.json_response(_engine(request).state())
 
 
+def _dev_on(request):
+    return bool(_engine(request).cfg.get("dev", {}).get("enabled"))
+
+
+async def dev_state(request):
+    if not _dev_on(request):
+        return web.json_response({"error": "dev tab disabled"}, status=404)
+    return web.json_response(await _blocking(_engine(request).dev_state))
+
+
+async def dev_label(request):
+    if not _dev_on(request):
+        return web.json_response({"error": "dev tab disabled"}, status=404)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    part = str(body.get("part", "")) if isinstance(body, dict) else ""
+    return web.json_response(await _blocking(_engine(request).dev_label, part))
+
+
 async def mark(request):
     body = {}
     if request.can_read_body:
@@ -252,6 +273,8 @@ def create_app(engine, web_dir: Path | None = None) -> web.Application:
     r.add_post("/api/on", on)
     r.add_post("/api/off", off)
     r.add_post("/api/mark", mark)
+    r.add_get("/api/dev", dev_state)
+    r.add_post("/api/dev/label", dev_label)
     r.add_get("/api/config", get_config)
     r.add_put("/api/config", put_config)
     r.add_get("/api/effects", effects)

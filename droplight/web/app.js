@@ -64,6 +64,72 @@ async function api(path, method = "GET", body) {
   return data;
 }
 
+// ---------- Dev tab ----------
+const LAYER_KEYS = ["kick", "snare", "hihat", "bass", "vocals", "other", "drums", "level"];
+function mmss(s) {
+  if (s == null) return "–";
+  s = Math.max(0, Math.round(s));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+const PART_NAMES = { calm: "dev.calm", buildup: "dev.buildup", drop: "dev.drop", groove: "part.groove", pause: "part.pause",
+                     verse: "dev.verse", undo: "dev.undo" };
+
+async function devLabel(part, btn) {
+  btn.classList.add("pressed");
+  setTimeout(() => btn.classList.remove("pressed"), 400);
+  try {
+    const r = await api("dev/label", "POST", { part });
+    const msg = $("#dev-label-msg");
+    if (!r.ok) { msg.textContent = t("dev." + r.error) || r.error; return; }
+    msg.textContent = t("dev.saved", { part: t(PART_NAMES[part]), t: mmss(r.t),
+                                       show: t(PART_NAMES[r.show_part] || "part." + r.show_part), n: r.count });
+    if (navigator.vibrate) navigator.vibrate(40);
+  } catch (e) { toast(String(e.message || e), true); }
+}
+
+async function pollDev() {
+  if (!$("#tab-dev").classList.contains("active")) return;
+  let d;
+  try { d = await api("dev"); } catch (_) { return; }
+  const L = d.layers;
+  $("#dev-layers-status").textContent = L.available && L.enabled ? t("dev.layers_on", { threads: L.threads }) : t("dev.layers_off");
+  $("#dev-cache").textContent = t("dev.cache", { w: L.cache.with_layers, n: L.cache.songs }) + " · " +
+    t("dev.song_layers", { s: L.song.has_layers ? t("dev.song_ready") : t("dev.song_none") });
+  const job = L.job;
+  $("#dev-job").classList.toggle("hidden", !job);
+  if (job) {
+    $("#dev-job-name").textContent = t("dev.job", { kind: t(job.kind === "live" ? "dev.job_live" : "dev.job_backfill"), name: job.name || "?" });
+    $("#dev-job-bar").style.width = Math.round(job.progress * 100) + "%";
+    $("#dev-job-info").textContent = t("dev.job_info", { p: Math.round(job.progress * 100), c: job.chunks, s: Math.round(job.seconds) });
+  } else {
+    $("#dev-cache").textContent += " · " + t("dev.idle");
+  }
+  const box = $("#dev-meters");
+  if (!box.childElementCount) {
+    for (const k of LAYER_KEYS) {
+      box.append(el("div", { class: "dev-meter" }, el("span", { class: "small", text: t("dev." + k) }),
+        el("div", { class: "bar" }, el("div", { class: "bar-fill drop", id: "dev-m-" + k }))));
+    }
+  }
+  for (const k of LAYER_KEYS) {
+    const v = L.now && L.now[k] != null ? Math.min(1, L.now[k]) : 0;
+    $("#dev-m-" + k).style.width = Math.round(v * 100) + "%";
+  }
+  $("#dev-history").innerHTML = "";
+  for (const h of L.history) {
+    $("#dev-history").append(el("div", { text: `${h.time} · ${h.kind === "live" ? t("dev.job_live") : t("dev.job_backfill")} · ${h.name || "?"} · ${h.result}${h.seconds ? " · " + Math.round(h.seconds) + " s" : ""}` }));
+  }
+}
+
+async function pollDevNow() {
+  if (!$("#tab-dev").classList.contains("active")) return;
+  try {
+    const s = await api("state");
+    const song = s.song || {};
+    $("#dev-now").textContent = song.title ? `${song.title} · ${mmss(song.position)} · ${t(PART_NAMES[s.part] || "part." + s.part)}` : t("dev.no_song");
+  } catch (_) { /* ignore */ }
+}
+
 function toast(msg, bad = false) {
   const box = $("#toast");
   box.textContent = msg;
@@ -292,6 +358,7 @@ async function loadConfig() {
   try {
     const [c, devs] = await Promise.all([api("config"), api("audio_devices").catch(() => [])]);
     cfg = c;
+    $("#tab-btn-dev").classList.toggle("hidden", !(c.dev && c.dev.enabled));
     audioDevices = Array.isArray(devs) ? devs : [];
     setDirty(false);
     $("#save-errors").innerHTML = "";
@@ -761,6 +828,8 @@ async function init() {
   lang = saved || "pl";
   applyI18n();
   $$(".tab").forEach(b => b.addEventListener("click", () => showTab(b.dataset.tab)));
+  $$("#tab-dev [data-label]").forEach(b => b.addEventListener("click", () => devLabel(b.dataset.label, b)));
+  setInterval(() => { pollDev(); pollDevNow(); }, 1000);
   $$(".lang button").forEach(b => b.addEventListener("click", () => setLang(b.dataset.lang)));
   $("#power").addEventListener("click", togglePower);
   bindSettings();

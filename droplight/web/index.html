@@ -18,6 +18,7 @@
       <button class="tab active" data-tab="status" data-i18n="tab.status" role="tab">Na żywo</button>
       <button class="tab" data-tab="settings" data-i18n="tab.settings" role="tab">Ustawienia</button>
       <button class="tab" data-tab="effects" data-i18n="tab.effects" role="tab">Efekty</button>
+      <button class="tab hidden" id="tab-btn-dev" data-tab="dev" data-i18n="tab.dev" role="tab">Dev</button>
     </nav>
     <div class="lang" role="group" aria-label="Language">
       <button data-lang="pl" class="active">PL</button>
@@ -244,6 +245,37 @@
     </section>
 
     <!-- EFFECTS -->
+    <section id="tab-dev" class="tabpane">
+      <div class="card">
+        <div class="label" data-i18n="dev.labels_title"></div>
+        <div class="muted small" data-i18n="dev.labels_hint"></div>
+        <div class="muted small" id="dev-now">–</div>
+        <div class="teach-grid">
+          <button class="teach-btn" data-label="verse" data-i18n="dev.verse"></button>
+          <button class="teach-btn" data-label="buildup" data-i18n="dev.buildup"></button>
+          <button class="teach-btn teach-drop" data-label="drop" data-i18n="dev.drop"></button>
+          <button class="teach-btn" data-label="calm" data-i18n="dev.calm"></button>
+          <button class="teach-btn teach-undo" data-label="undo" data-i18n="dev.undo"></button>
+        </div>
+        <div class="muted small" id="dev-label-msg">&nbsp;</div>
+      </div>
+
+      <div class="card">
+        <div class="label" data-i18n="dev.layers_title"></div>
+        <div class="small" id="dev-layers-status">–</div>
+        <div id="dev-job" class="hidden">
+          <div class="small" id="dev-job-name"></div>
+          <div class="bar"><div id="dev-job-bar" class="bar-fill conf"></div></div>
+          <div class="muted small mono" id="dev-job-info"></div>
+        </div>
+        <div class="small" id="dev-cache"></div>
+        <div class="label" style="margin-top:12px" data-i18n="dev.layers_now"></div>
+        <div id="dev-meters" class="dev-meters"></div>
+        <div class="label" style="margin-top:12px" data-i18n="dev.history"></div>
+        <div id="dev-history" class="small mono"></div>
+      </div>
+    </section>
+
     <section id="tab-effects" class="tabpane">
       <p class="muted small" data-i18n="eff.hint"></p>
       <div id="effects-list"></div>

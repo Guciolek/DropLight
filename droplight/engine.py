@@ -103,6 +103,7 @@ class Engine:
         self.layer_job = None
         self.layers_progress = None
         self._layer_run_lock = threading.Lock()
+        self.layer_history = deque(maxlen=12)     # finished / failed splits for the Dev tab
         from .layers import available as _layers_available
         self._layers_ok = _layers_available()   # PyTorch + Demucs installed (optional)
         self.wall_clock = time.time      # unix clock (overridable in tests / offline runs)
@@ -801,16 +802,118 @@ class Engine:
 
                 job = layersmod.LayerJob(audio, d, threads=self.cfg["layers"]["threads"],
                                          cache_path=str(cache.dir / f"{sid}.stems.npz"), on_done=done)
+                job.kind = "backfill"
                 self.layer_job = job
                 if job.run() is None:
+                    self._layer_done(d.get("name"), "backfill", job, "cancelled")
                     return                              # cancelled: a song started, try again later
+                self._layer_done(d.get("name"), "backfill", job, "done")
             log.info("layers backfill: %s done", d.get("name"))
         except Exception as e:
             self._backfill_failed.add(sid)
             log.info("layers backfill: %s failed: %s", d.get("name") or sid, e)
+            self._layer_done(d.get("name") or sid, "backfill", None, "error: " + str(e)[:120])
         finally:
             self.layer_job = None
             self._layer_run_lock.release()
+
+    def _layer_done(self, name, kind, job, result):
+        self.layer_history.appendleft({"name": name, "kind": kind, "result": result,
+                                       "time": time.strftime("%H:%M:%S"),
+                                       "seconds": round(time.time() - job.started, 1) if job else None})
+
+    def dev_state(self) -> dict:
+        """Dev tab: layer split status (current job, recent jobs, cache coverage), layers of the playing beat and
+        the label log size."""
+        from .scenario import Cache
+        job = self.layer_job
+        cache = Cache(self.cfg["scenario"]["cache_dir"])
+        total = with_layers = 0
+        now = time.monotonic()
+        cached = getattr(self, "_dev_cache_count", None)
+        if cached is None or now - cached[0] > 20:
+            try:
+                for p in cache.dir.glob("*.json"):
+                    if p.stem == "index":
+                        continue
+                    total += 1
+                    try:
+                        if '"layers_v"' in p.read_text():
+                            with_layers += 1
+                    except OSError:
+                        pass
+            except OSError:
+                pass
+            self._dev_cache_count = (now, total, with_layers)
+        else:
+            total, with_layers = cached[1], cached[2]
+        with self.lock:
+            tr = self.tracker
+            synced = tr.d is not None and tr.active(self.wall_clock())
+            beat_layers = tr.layers_at(self.analyzer.t) if synced else None
+            song_has_layers = bool(tr.d and tr.d.get("layers"))
+        return {
+            "layers": {
+                "available": bool(self._layers_ok), "enabled": bool(self.cfg["layers"]["enabled"]),
+                "threads": self.cfg["layers"]["threads"],
+                "job": None if job is None else {
+                    "name": job.d.get("name"), "kind": job.kind, "progress": round(job.progress, 2),
+                    "chunks": job.chunks, "seconds": round(time.time() - job.started, 1)},
+                "history": list(self.layer_history),
+                "cache": {"songs": total, "with_layers": with_layers},
+                "song": {"has_layers": song_has_layers, "progress": self.layers_progress},
+                "now": beat_layers,
+            },
+            "labels": self._label_count(),
+        }
+
+    DEV_LABELS = ("verse", "buildup", "drop", "calm", "undo")
+
+    def _labels_path(self):
+        base = os.path.dirname(os.path.expanduser(self.cfg["learning"]["dir"]).rstrip("/")) or "."
+        return os.path.join(base, "labels.jsonl")
+
+    def _label_count(self):
+        try:
+            with open(self._labels_path(), encoding="utf-8") as f:
+                return sum(1 for _ in f)
+        except OSError:
+            return 0
+
+    def dev_label(self, part: str) -> dict:
+        """Dev buttons: the user says what part plays right now. Only RECORDED (``labels.jsonl``) for training and
+        evaluation: song, song position, the pressed part and what the show / scenario / live listening thought.
+        Never changes the scenario or the show (a press is not exactly on the section start; the boundary is found
+        later from the audio around it). part == "undo" records that the previous press was a mistake."""
+        if part not in self.DEV_LABELS:
+            return {"ok": False, "error": "unknown_part"}
+        st = self.state()
+        with self.lock:
+            tr = self.tracker
+            synced = tr.d is not None and tr.active(self.wall_clock())
+            song_t = tr.song_time(self.analyzer.t) if synced else None
+            if song_t is None and self.media_pos is not None:
+                p, pu, playing = self.media_pos
+                song_t = p + (self.wall_clock() - pu if playing else 0.0)
+            rec = {"time": time.strftime("%Y-%m-%dT%H:%M:%S"), "unix": round(self.wall_clock(), 2), "part": part,
+                   "song_t": None if song_t is None else round(float(song_t), 2), "synced": bool(synced),
+                   "id": tr.d.get("id") if tr.d else None, "title": st["song"]["title"],
+                   "artist": st["song"]["artist"], "show_part": st["part"],
+                   "scenario_part": tr.part(self.analyzer.t) if synced else None, "live_part": self.hybrid.part,
+                   "ai_drop": st["ai_drop"], "bpm": st["bpm"],
+                   "layers": tr.layers_at(self.analyzer.t) if synced else None}
+        if part != "undo" and rec["song_t"] is None:
+            return {"ok": False, "error": "no_song"}
+        try:
+            os.makedirs(os.path.dirname(self._labels_path()), exist_ok=True)
+            with open(self._labels_path(), "a", encoding="utf-8") as f:
+                f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except OSError as e:
+            log.warning("dev label not saved: %s", e)
+            return {"ok": False, "error": str(e)}
+        log.info("dev label: %s @ %s s (%s; show: %s)", part, rec["song_t"], rec["title"], rec["show_part"])
+        return {"ok": True, "part": part, "t": rec["song_t"], "show_part": rec["show_part"],
+                "count": self._label_count()}
 
     def _cancel_layers(self):
         if self.layer_job is not None:
@@ -883,9 +986,11 @@ class Engine:
                 self.layer_job = job
                 with self.lock:
                     self.layers_progress = 0.0 if gen == self._fetch_gen else self.layers_progress
-                job.run()
+                res = job.run()
+                self._layer_done(d.get("name"), "live", job, "done" if res else "cancelled")
             except Exception as e:
                 log.warning("layers for %r failed: %s", d.get("name"), e)
+                self._layer_done(d.get("name"), "live", None, "error: " + str(e)[:120])
             finally:
                 self.layer_job = None
                 self._drop_audio(d)

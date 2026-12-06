@@ -63,3 +63,19 @@ def test_tracker_update_parts_keeps_sync_and_gives_layers():
     assert tr.layers_at(4.2) == {"kick": 0.9}
     assert tr.layers_at(0.2) is None               # beat 2: not computed yet
     assert not tr.update_parts([0] * 3)            # wrong length is refused
+
+
+def test_dev_label_records_without_touching_the_scenario(tmp_path):
+    import json
+    from droplight.engine import Engine
+    eng = Engine(cfg={"learning": {"enabled": False, "dir": str(tmp_path / "learn"), "max_gb": 1},
+                      "dev": {"enabled": True}}, fetcher=None, use_model=False)
+    assert eng.dev_label("drop") == {"ok": False, "error": "no_song"}
+    eng.media_pos = (42.0, eng.wall_clock(), False)
+    r = eng.dev_label("verse")
+    assert r["ok"] and r["t"] == 42.0 and r["count"] == 1
+    rec = json.loads((tmp_path / "labels.jsonl").read_text().splitlines()[0])
+    assert rec["part"] == "verse" and rec["song_t"] == 42.0
+    assert eng.dev_label("nonsense")["ok"] is False
+    d = eng.dev_state()
+    assert d["labels"] == 1 and "cache" in d["layers"]
