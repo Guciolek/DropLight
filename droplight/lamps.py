@@ -51,7 +51,7 @@ def lamp_color(seq, role, t, slow=True):
     """Colour (r, g, b ints) of one lamp at show time t from the sequencer state.
 
     calm: slow colour wave, left/right in anti-phase, 35-65 % brightness; buildup: alternating flashes that speed
-    up (beat -> 8th -> 16th), brighten and whiten; drop: a flash on EVERY beat - beats 1 and 3 left, 2 and 4 right,
+    up (beat -> 8th -> 16th), brighten and whiten, dark in between; drop: a flash on EVERY beat, fully dark between - beats 1 and 3 left, 2 and 4 right,
     beat 1 both - palette colours alternating per bar; a white flash at the drop entry and full hits of both lamps
     with white during the burst after a pause; groove = drop at 0.6x; pause = off.
     """
@@ -75,7 +75,7 @@ def lamp_color(seq, role, t, slow=True):
         step = int(ph * steps) + beat * steps
         mine = center or ((step % 2 == 0) == left)
         sub = (ph * steps) % 1.0
-        k = min(1.0, 0.35 + 0.08 * bp) * ((1 - sub) ** 1.5 if mine else 0.1)
+        k = min(1.0, 0.35 + 0.08 * bp) * ((1 - sub) ** 1.5 if mine else 0.0)
         col = _mix(pal[0], WHITE, min(0.7, 0.07 * bp))
     else:                                               # drop / groove
         mine = center or beat == 1 or ((beat % 2 == 1) == left)
@@ -83,10 +83,10 @@ def lamp_color(seq, role, t, slow=True):
             decay = 1.0 if ph < 0.33 else (1 - (ph - 0.33) / 0.67) ** 1.5
         else:
             decay = (1 - ph) ** 1.5
-        k = (0.2 + 0.8 * decay) if mine else 0.12
+        k = decay if mine else 0.0                     # between hits the lamp goes fully dark
         col = pal[(seq.bar + (1 if role == "right" else 0)) % nk]
         if part == "drop" and 0 <= t - seq.hit_t < seq.burst_s:      # burst: both on every beat, with white
-            k = 0.2 + 0.8 * (1 - ph) ** 1.5
+            k = (1 - ph) ** 1.5
             col = _mix(col, WHITE, 0.5 * (1 - ph))
         if part == "groove":
             k *= 0.6
