@@ -301,3 +301,25 @@ def test_engine_reports_match(tmp_path):
     st = eng.state()["song"]
     assert st["match"]["provider"] == "local" and st["match"]["score"] == 0.97
     assert st["identified_by"] == "api"
+
+
+def test_audio_for_soundcloud_uses_stored_or_rebuilt_url(tmp_path):
+    seen = []
+
+    class FakeSC:
+        def fetch(self, cand, out_dir):
+            seen.append(cand.url)
+            return "x.wav"
+
+    c = Candidate("soundcloud", "sc_123", title="T", url="https://soundcloud.com/a/t")
+    assert c.match_info()["url"] == "https://soundcloud.com/a/t"
+    assert "url" not in Candidate("url", "u1", url="https://h/x?token=SECRET").match_info()
+    provs = {"soundcloud": FakeSC()}
+    resolver.audio_for({"match": c.match_info()}, {}, str(tmp_path), providers=provs)
+    # scenario cached before the URL was stored in the match
+    resolver.audio_for({"match": {"provider": "soundcloud", "id": "sc_2311672253"}}, {}, str(tmp_path),
+                       providers=provs)
+    assert seen == ["https://soundcloud.com/a/t", "https://api.soundcloud.com/tracks/2311672253"]
+    with pytest.raises(RuntimeError):
+        resolver.audio_for({"match": {"provider": "soundcloud", "id": "sc_abc"}}, {}, str(tmp_path),
+                           providers=provs)

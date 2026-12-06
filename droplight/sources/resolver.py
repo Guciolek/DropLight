@@ -88,6 +88,13 @@ def audio_for(d, sc_cfg, out_dir, providers=None):
                      duration=m.get("duration"))
     if prov == "local":
         cand.extra["path"] = str(sid)
+    if prov == "soundcloud":
+        cand.url = m.get("url") or ""
+        num = str(sid)[3:] if str(sid).startswith("sc_") else ""
+        if not cand.url and num.isdigit():              # scenarios cached before the URL was stored
+            cand.url = f"https://api.soundcloud.com/tracks/{num}"
+        if not cand.url:
+            raise RuntimeError("scenario has no SoundCloud URL to download from")
     p = providers.get(prov)
     if p is None:
         raise RuntimeError(f"provider {prov} unavailable")

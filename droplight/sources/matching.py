@@ -54,8 +54,11 @@ class Candidate:
     score: float = 0.0
 
     def match_info(self) -> dict:
-        return {"provider": self.provider, "id": self.id, "title": self.title, "artist": self.artist,
+        info = {"provider": self.provider, "id": self.id, "title": self.title, "artist": self.artist,
                 "duration": self.duration, "score": round(float(self.score), 3)}
+        if self.provider == "soundcloud" and self.url:     # public page URL, needed to download it again
+            info["url"] = self.url
+        return info
 
     def to_dict(self) -> dict:
         return asdict(self)
