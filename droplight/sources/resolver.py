@@ -17,7 +17,10 @@ import numpy as np
 
 import json
 import logging
+import os
+import re
 import tempfile
+from pathlib import Path
 import threading
 
 from .. import scenario as scen
@@ -64,6 +67,33 @@ def find(title, artist="", duration=None, isrc="", order=None, providers=None, s
     return None, tried
 
 
+def keep_audio_file(path, cache_dir, sid):
+    """Copy a downloaded track next to the cache (``audio/<id>.<ext>``) for the layer split; returns the path."""
+    import shutil
+    d = Path(os.path.expanduser(str(cache_dir))) / "audio"
+    d.mkdir(parents=True, exist_ok=True)
+    dst = d / (re.sub(r"[^\w.-]", "_", str(sid)) + (Path(path).suffix or ".audio"))
+    shutil.copyfile(path, dst)
+    return str(dst)
+
+
+def audio_for(d, sc_cfg, out_dir, providers=None):
+    """Download the audio of an already analysed (cached) scenario again, from the provider it matched."""
+    m = d.get("match") or {}
+    prov, sid = m.get("provider"), m.get("id") or d.get("id")
+    if not prov or not sid:
+        raise RuntimeError("scenario has no source to download from")
+    providers = providers if providers is not None else providers_for(sc_cfg or {})
+    cand = Candidate(provider=prov, id=str(sid), title=m.get("title") or "", artist=m.get("artist") or "",
+                     duration=m.get("duration"))
+    if prov == "local":
+        cand.extra["path"] = str(sid)
+    p = providers.get(prov)
+    if p is None:
+        raise RuntimeError(f"provider {prov} unavailable")
+    return p.fetch(cand, out_dir)
+
+
 def fetch(title, artist="", duration=None, content_id="", cache_dir="~/.cache/droplight/scenarios",
           max_length_s=1200, status=lambda s: None, *, url="", isrc="", sc_cfg=None, providers=None,
           analyze=None):
@@ -105,6 +135,7 @@ def fetch(title, artist="", duration=None, content_id="", cache_dir="~/.cache/dr
     sid = cand.id
     d = cache.load(sid)
     failed = set()
+    audio = None
     while d is None:
         try:
             with tempfile.TemporaryDirectory() as td:
@@ -120,6 +151,8 @@ def fetch(title, artist="", duration=None, content_id="", cache_dir="~/.cache/dr
                     d = analyze(f, name)
                 else:
                     d = scen.analyze_samples(scen.decode_audio(f, td), name, keep=keep)
+                if sc_cfg.get("keep_audio"):           # for the layer split that follows (deleted after it)
+                    audio = keep_audio_file(f, cache.dir, cand.id)
         except Exception as e:
             # e.g. a video blocked in this country, a stream that needs a login: try the next provider
             failed.add(cand.extra.get("provider_obj", cand.provider))
@@ -137,6 +170,8 @@ def fetch(title, artist="", duration=None, content_id="", cache_dir="~/.cache/dr
         if d.get("length") and duration and abs(float(d["length"]) - float(duration)) > 8:
             log.info("analysed length %.0f s differs from the player's %.0f s", d["length"], duration)
         cache.save(sid, d)
+        if sc_cfg.get("keep_audio") and audio:
+            d["_audio"] = audio
         if keep and "logmel" in keep:            # original-track features for the learning collector
             try:
                 np.savez_compressed(cache.dir / f"{sid}.features.npz", logmel=keep["logmel"], beats=keep["beats"])

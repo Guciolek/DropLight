@@ -38,6 +38,9 @@ DEFAULT_CONFIG: dict = {
     "lamps": [],
     # record features (never audio) of songs that played with a synced scenario, for training the AI model
     "learning": {"enabled": False, "dir": "~/.local/share/droplight/learning", "max_gb": 2},
+    # split songs into drums / bass / vocals / other (needs the optional PyTorch + Demucs install): layers per
+    # beat for the effects and a better part teacher; computed in chunks from the playing position
+    "layers": {"enabled": True, "threads": 4},
     # AI model file (model_live.npz); empty = the model shipped with DropLight
     "model_path": "",
     "api": {"port": 8793},
@@ -295,6 +298,12 @@ def validate(cfg) -> list[str]:
             errs.append("learning.dir: non-empty string")
         if not _is_num(ln.get("max_gb")) or not 0 < ln["max_gb"] <= 1000:
             errs.append("learning.max_gb: number > 0")
+    ly = sect("layers")
+    if ly:
+        if not isinstance(ly.get("enabled"), bool):
+            errs.append("layers.enabled: must be true/false")
+        if not _is_int(ly.get("threads")) or not 1 <= ly["threads"] <= 64:
+            errs.append("layers.threads: integer 1..64")
     if not isinstance(cfg.get("model_path"), str):
         errs.append("model_path: string (empty = built-in model)")
 

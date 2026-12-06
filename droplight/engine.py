@@ -36,6 +36,7 @@ from .effects import EFFECTS, GROUPS, PALETTES
 from .guard import ScenarioGuard
 from .hybrid import Hybrid
 from .lamps import LampManager, to_hex
+from .layers import VERSION as LAYERS_VERSION
 from .learning import Collector
 from .outputs import OutputManager
 from .analysis import SR
@@ -98,6 +99,11 @@ class Engine:
         self.last_player_info = None     # unix time of the last "playing" info from HA / API / Spotify
         self.ready_since = None
         self._fetch_gen = 0
+        self.layer_job = None
+        self.layers_progress = None
+        self._layer_run_lock = threading.Lock()
+        from .layers import available as _layers_available
+        self._layers_ok = _layers_available()   # PyTorch + Demucs installed (optional)
         self.wall_clock = time.time      # unix clock (overridable in tests / offline runs)
         self._spotify_http = spotify_http
         self.spotify = None
@@ -516,6 +522,7 @@ class Engine:
                          "confidence": round(float(tr.confidence), 2),
                          "position": None if pos is None else round(float(pos), 1),
                          "status": self.song["status"],
+                         "layers": self.layers_progress,
                          "match": self.song.get("match"),
                          "identified_by": self.song_source if self.song["title"] else None},
                 "sources": {"spotify": bool(self.spotify and self.spotify.connected),
@@ -648,6 +655,7 @@ class Engine:
                     self.song = {"title": title, "artist": artist, "status": "idle", "duration": duration,
                                  "match": None}
                     self._fetch_gen += 1
+                    self._cancel_layers()
                     if self.cfg["scenario"]["enabled"] and self.fetcher is not None:
                         gen = self._fetch_gen
                         threading.Thread(target=self._fetch, args=(gen, title, artist, duration,
@@ -678,6 +686,7 @@ class Engine:
                 self.song_key = None
                 self.song_source = None
                 self._fetch_gen += 1
+                self._cancel_layers()
                 self.tracker.clear()
                 self.media_pos = None
                 self.ready_since = None
@@ -695,6 +704,8 @@ class Engine:
             sc_cfg = copy.deepcopy(sc)
             if self.learning.enabled:
                 sc_cfg["keep_features"] = True     # keep the original track's log-mel for learning
+            if self._layers_wanted():
+                sc_cfg["keep_audio"] = True        # the layer split needs the track (deleted after it)
             return self.fetcher(*args, url=url, isrc=isrc, sc_cfg=sc_cfg)
         return self.fetcher(*args)                   # simple fetchers (tests, custom integrations)
 
@@ -726,6 +737,91 @@ class Engine:
             self.song["match"] = d.get("match")
             self.ready_since = self.wall_clock()
         log.info("scenario loaded: %s", d.get("name"))
+        if self._layers_wanted() and d.get("layers_v") != LAYERS_VERSION:
+            threading.Thread(target=self._run_layers, args=(gen, d), name="droplight-layers", daemon=True).start()
+        else:
+            self._drop_audio(d)
+
+    # ------------------------------------------------------------------ layers (drums / bass / vocals / other)
+    def _cancel_layers(self):
+        if self.layer_job is not None:
+            self.layer_job.cancel()
+        self.layers_progress = None
+
+    def _layers_wanted(self):
+        if not self.cfg.get("layers", {}).get("enabled"):
+            return False
+        return self._layers_ok
+
+    @staticmethod
+    def _drop_audio(d):
+        a = d.pop("_audio", None) if isinstance(d, dict) else None
+        if a:
+            try:
+                os.remove(a)
+            except OSError:
+                pass
+
+    def _run_layers(self, gen, d):
+        from . import layers as layersmod
+        from .scenario import Cache
+        if self.layer_job is not None:
+            self.layer_job.cancel()
+        with self._layer_run_lock:                  # one split at a time (the previous song stops first)
+            if gen != self._fetch_gen:
+                self._drop_audio(d)
+                return
+            sc = self.cfg["scenario"]
+            cache = Cache(sc["cache_dir"])
+            sid = d.get("id")
+            td = None
+            try:
+                audio = d.get("_audio")
+                if not audio:
+                    import tempfile
+                    from .sources.resolver import audio_for
+                    td = tempfile.TemporaryDirectory()
+                    audio = audio_for(d, sc, td.name)
+                with self.lock:
+                    pos = self.tracker.song_time(self.analyzer.t)
+                    if pos is None and self.media_pos is not None:
+                        p, pu, playing = self.media_pos
+                        pos = p + (self.wall_clock() - pu if playing else 0.0)
+
+                def update(L, prog):
+                    with self.lock:
+                        if gen == self._fetch_gen and self.tracker.d is not None:
+                            self.tracker.d["layers"] = L
+                            self.layers_progress = round(prog, 2)
+
+                def done(L, parts):
+                    old = list(d.get("parts") or [])
+                    with self.lock:
+                        if gen == self._fetch_gen:
+                            self.tracker.update_parts(parts, L)
+                            self.layers_progress = 1.0
+                    d2 = {k: v for k, v in d.items() if not k.startswith("_")}
+                    d2.update(parts=[int(x) for x in parts], parts_v1=d2.get("parts_v1", old), layers=L,
+                              layers_v=LAYERS_VERSION)
+                    if sid:
+                        cache.save(sid, d2)
+                    changed = sum(int(a != b) for a, b in zip(old, parts))
+                    log.info("layers: %s, parts changed on %d of %d beats", d.get("name"), changed, len(parts))
+
+                job = layersmod.LayerJob(audio, d, position=pos, threads=self.cfg["layers"]["threads"],
+                                         cache_path=str(cache.dir / f"{sid}.stems.npz") if sid else None,
+                                         on_update=update, on_done=done)
+                self.layer_job = job
+                with self.lock:
+                    self.layers_progress = 0.0 if gen == self._fetch_gen else self.layers_progress
+                job.run()
+            except Exception as e:
+                log.warning("layers for %r failed: %s", d.get("name"), e)
+            finally:
+                self.layer_job = None
+                self._drop_audio(d)
+                if td is not None:
+                    td.cleanup()
 
     # ------------------------------------------------------------------ configuration
     def get_config(self) -> dict:

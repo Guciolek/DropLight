@@ -336,6 +336,31 @@ class ScenarioTracker:
         self.delta, self.confidence = None, 0.0
         self._hyp = []
 
+    def update_parts(self, parts, layers=None):
+        """New part labels for the same song (e.g. from the layer teacher) without losing the sync."""
+        if self.d is None or len(parts) != len(self.beats):
+            return False
+        self.d["parts"] = [int(x) for x in parts]
+        if layers is not None:
+            self.d["layers"] = layers
+        self.parts = np.array(self.d["parts"], np.int8)
+        self.changes = [(float(self.beats[0]), int(self.parts[0]))] + [
+            (float(self.beats[i]), int(self.parts[i])) for i in range(1, len(self.parts))
+            if self.parts[i] != self.parts[i - 1]] if len(self.parts) else []
+        return True
+
+    def layers_at(self, t_engine):
+        """Layers of the beat playing now ({name: 0..1}) or None (no layers yet / not synced)."""
+        L = self.d.get("layers") if self.d else None
+        tu = self.song_time(t_engine)
+        if not L or tu is None:
+            return None
+        i = int(np.searchsorted(self.beats, tu, side="right")) - 1
+        if i < 0:
+            return None
+        out = {k: v[i] for k, v in L.items() if i < len(v) and v[i] is not None}
+        return out or None
+
     def position(self, pos, pos_unix, playing):
         self.pos = (float(pos), float(pos_unix), bool(playing))
 
