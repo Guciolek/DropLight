@@ -21,6 +21,7 @@ import base64
 from collections import deque
 import copy
 import inspect
+import json
 import logging
 import os
 import threading
@@ -368,6 +369,7 @@ class Engine:
                 self.match_scenario()
                 self.check_recognition()
                 self.check_learning()
+                self.check_layers_backfill()
                 if (self.cfg["show"]["enabled"] or self.overlay_active()) and time.monotonic() - last_power > 5:
                     last_power = time.monotonic()
                     self.outputs.power_on()
@@ -743,6 +745,73 @@ class Engine:
             self._drop_audio(d)
 
     # ------------------------------------------------------------------ layers (drums / bass / vocals / other)
+    BACKFILL_IDLE_S = 120.0
+
+    def check_layers_backfill(self):
+        """While nothing plays, split songs that are already in the scenario cache but have no layers yet
+        (one at a time, lowest priority; stops as soon as a song starts)."""
+        now = time.monotonic()
+        if now - getattr(self, "_backfill_last", 0.0) < 30 or not self._layers_wanted() or self.layer_job is not None:
+            return
+        self._backfill_last = now
+        with self.lock:
+            busy = bool(self.song["title"]) or (self.last_sound is not None and now - self.last_sound < self.BACKFILL_IDLE_S)
+        if busy:
+            return
+        from .scenario import Cache
+        cache = Cache(self.cfg["scenario"]["cache_dir"])
+        failed = self.__dict__.setdefault("_backfill_failed", set())
+        try:
+            files = sorted(cache.dir.glob("*.json"), key=lambda p: -p.stat().st_mtime)
+        except OSError:
+            return
+        for p in files:
+            if p.stem == "index" or p.stem in failed:
+                continue
+            try:
+                d = json.loads(p.read_text())
+            except Exception:
+                continue
+            if d.get("layers_v") == LAYERS_VERSION or "beats" not in d:
+                continue
+            d.setdefault("id", p.stem)
+            threading.Thread(target=self._backfill_one, args=(d, p.stem), name="droplight-layers-backfill",
+                             daemon=True).start()
+            return
+
+    def _backfill_one(self, d, sid):
+        import tempfile
+        from . import layers as layersmod
+        from .scenario import Cache
+        from .sources.resolver import audio_for
+        if not self._layer_run_lock.acquire(blocking=False):
+            return
+        cache = Cache(self.cfg["scenario"]["cache_dir"])
+        try:
+            with tempfile.TemporaryDirectory() as td:
+                audio = audio_for(d, self.cfg["scenario"], td)
+
+                def done(L, parts):
+                    cur = cache.load(sid) or d
+                    if len(cur.get("parts") or []) != len(parts):
+                        return
+                    cur.update(parts_v1=cur.get("parts_v1", list(cur.get("parts") or [])),
+                               parts=[int(x) for x in parts], layers=L, layers_v=LAYERS_VERSION)
+                    cache.save(sid, cur)
+
+                job = layersmod.LayerJob(audio, d, threads=self.cfg["layers"]["threads"],
+                                         cache_path=str(cache.dir / f"{sid}.stems.npz"), on_done=done)
+                self.layer_job = job
+                if job.run() is None:
+                    return                              # cancelled: a song started, try again later
+            log.info("layers backfill: %s done", d.get("name"))
+        except Exception as e:
+            self._backfill_failed.add(sid)
+            log.info("layers backfill: %s failed: %s", d.get("name") or sid, e)
+        finally:
+            self.layer_job = None
+            self._layer_run_lock.release()
+
     def _cancel_layers(self):
         if self.layer_job is not None:
             self.layer_job.cancel()
