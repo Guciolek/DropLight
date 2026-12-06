@@ -867,7 +867,7 @@ class Engine:
             "labels": self._label_count(),
         }
 
-    DEV_LABELS = ("verse", "buildup", "drop", "calm", "undo")
+    DEV_LABELS = ("verse", "chorus", "buildup", "drop", "calm", "undo")
 
     def _labels_path(self):
         base = os.path.dirname(os.path.expanduser(self.cfg["learning"]["dir"]).rstrip("/")) or "."

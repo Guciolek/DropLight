@@ -72,7 +72,7 @@ function mmss(s) {
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 const PART_NAMES = { calm: "dev.calm", buildup: "dev.buildup", drop: "dev.drop", groove: "part.groove", pause: "part.pause",
-                     verse: "dev.verse", undo: "dev.undo" };
+                     verse: "dev.verse", chorus: "dev.chorus", undo: "dev.undo" };
 
 async function devLabel(part, btn) {
   btn.classList.add("pressed");
