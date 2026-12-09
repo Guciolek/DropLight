@@ -26,6 +26,7 @@ log = logging.getLogger("droplight.scenario")
 
 PERIOD = 512 / 22050               # envelope step in seconds (~23 ms)
 PARTS = ["calm", "buildup", "pause", "drop"]
+SHOW_PARTS = PARTS + ["verse"]      # "verse" = a drop beat marked as sung verse by the parts model (parts_model.py)
 LOUD_THRESHOLD = 0.7               # a bar louder than 70% of the song range = drop (when the teacher missed the kick)
 DURATION_TOLERANCE_S = 4.0
 STATUSES = ("idle", "searching", "downloading", "analyzing", "ready", "not_found", "too_long", "error")
@@ -318,6 +319,7 @@ class ScenarioTracker:
         self._acc = []
         self.pos = None            # (song position [s], unix time of that position, playing?)
         self.delta = None          # song_time = engine_t + delta
+        self.verse = None          # per-beat verse marks from the parts model (or None)
         self.confidence = 0.0
         self.last_match = 0.0
         self.last_ok = 0.0
@@ -329,12 +331,19 @@ class ScenarioTracker:
         self.features = _envelope(np.array(d["k"], np.float32), np.array(d["e"], np.float32))
         self.beats = np.array(d["beats"], np.float32)
         self.parts = np.array(d["parts"], np.int8)
+        v = d.get("verse")
+        self.verse = np.array(v, np.int8) if v is not None and len(v) == len(self.parts) else None
         # part boundaries: (song time, new part)
-        self.changes = [(float(self.beats[0]), int(self.parts[0]))] + [
-            (float(self.beats[i]), int(self.parts[i])) for i in range(1, len(self.parts))
-            if self.parts[i] != self.parts[i - 1]] if len(self.parts) else []
+        self.changes = self._changes(self.parts)
+        self.show_changes = self._changes(self._show_parts())
         self.delta, self.confidence = None, 0.0
         self._hyp = []
+
+    def _changes(self, parts):
+        if not len(parts):
+            return []
+        return [(float(self.beats[0]), int(parts[0]))] + [
+            (float(self.beats[i]), int(parts[i])) for i in range(1, len(parts)) if parts[i] != parts[i - 1]]
 
     def update_parts(self, parts, layers=None):
         """New part labels for the same song (e.g. from the layer teacher) without losing the sync."""
@@ -344,10 +353,26 @@ class ScenarioTracker:
         if layers is not None:
             self.d["layers"] = layers
         self.parts = np.array(self.d["parts"], np.int8)
-        self.changes = [(float(self.beats[0]), int(self.parts[0]))] + [
-            (float(self.beats[i]), int(self.parts[i])) for i in range(1, len(self.parts))
-            if self.parts[i] != self.parts[i - 1]] if len(self.parts) else []
+        self.changes = self._changes(self.parts)
+        self.show_changes = self._changes(self._show_parts())
         return True
+
+    def update_verse(self, verse):
+        """Verse marks per beat (1 = the drop beat is a sung verse; played with the calmer look) for the same song."""
+        if self.d is None or len(verse) != len(self.beats):
+            return False
+        self.d["verse"] = [int(x) for x in verse]
+        self.verse = np.array(self.d["verse"], np.int8)
+        self.show_changes = self._changes(self._show_parts())
+        return True
+
+    def _show_parts(self):
+        """Parts as the show plays them: teacher parts, with verse beats as an extra code (index of "verse")."""
+        if self.verse is None or not len(self.parts):
+            return self.parts
+        p = self.parts.copy()
+        p[(p == 3) & (self.verse > 0)] = SHOW_PARTS.index("verse")
+        return p
 
     def layers_at(self, t_engine):
         """Layers of the beat playing now ({name: 0..1}) or None (no layers yet / not synced)."""
@@ -495,7 +520,10 @@ class ScenarioTracker:
         if tu is None or self.d is None or not len(self.parts):
             return None
         i = int(np.searchsorted(self.beats, tu, side="right")) - 1
-        return PARTS[int(self.parts[max(0, min(i, len(self.parts) - 1))])]
+        i = max(0, min(i, len(self.parts) - 1))
+        if self.verse is not None and self.parts[i] == 3 and self.verse[i]:
+            return "verse"
+        return PARTS[int(self.parts[i])]
 
     def next_drop(self, t_engine):
         """Engine time at which the next drop starts (or None)."""

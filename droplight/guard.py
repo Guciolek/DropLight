@@ -79,7 +79,7 @@ class ScenarioGuard:
         else:
             live_drop = live_part == "drop"
             live_quiet = live_part in ("calm", "buildup")
-        if scen_part == "drop":
+        if scen_part in ("drop", "verse"):        # a verse has the full beat too: only a clearly quiet room disagrees
             disagree, want = live_quiet, (live_part if live_part != "drop" else "groove")
         elif scen_part in ("calm", "groove"):
             disagree, want = live_drop, "drop"

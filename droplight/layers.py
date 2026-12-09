@@ -271,10 +271,11 @@ class LayerJob:
                 self.on_update(_round(beat_layers(stems, beats)), self.progress)
         L = beat_layers(stems, beats)
         parts = teacher(L, len(beats))
+        # the stems as they are cached (float16), for the parts model: same numbers as a later read of the cache
+        self.stems = {"beats": beats.astype(np.int32), **{k: v.astype(np.float16) for k, v in stems.items()}}
         if self.cache_path:
             try:
-                np.savez_compressed(self.cache_path, beats=beats.astype(np.int32),
-                                    **{k: v.astype(np.float16) for k, v in stems.items()})
+                np.savez_compressed(self.cache_path, **self.stems)
             except OSError as e:
                 log.info("saving stems failed: %s", e)
         log.info("layers ready: %s (%.0f s for %.0f s of music)", self.d.get("name"), time.time() - t0,

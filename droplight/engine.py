@@ -106,6 +106,9 @@ class Engine:
         self.layer_history = deque(maxlen=12)     # finished / failed splits for the Dev tab
         from .layers import available as _layers_available
         self._layers_ok = _layers_available()   # PyTorch + Demucs installed (optional)
+        from .parts_model import available as _parts_available
+        self._parts_ok = _parts_available()     # PyTorch installed (the parts model file is checked per song)
+        self.parts_last = None                  # last parts model result (Dev tab)
         self.wall_clock = time.time      # unix clock (overridable in tests / offline runs)
         self._spotify_http = spotify_http
         self.spotify = None
@@ -212,6 +215,9 @@ class Engine:
                         out.append(h)
             if scen:
                 c = tr.part(A.t)
+                verse = c == "verse"
+                if verse:
+                    c = "groove"                    # sung verse over the full beat: the calmer beat look
                 if c == "calm" and hy.h_part in ("groove", "drop"):
                     c = "groove"                    # the beat plays, but it is not the drop yet
                 nd = tr.next_drop(A.t)
@@ -234,7 +240,7 @@ class Engine:
                 else:
                     if c and c != seq.part:
                         out.append({"type": "part", "t": A.t, "from": seq.part, "to": c,
-                                    "scenario": not ov, "live_veto": bool(ov)})
+                                    "scenario": not ov, "live_veto": bool(ov), "verse": verse and not ov})
                     seq.drop_t = nd
             else:
                 seq.drop_t = None
@@ -247,7 +253,7 @@ class Engine:
             for e in out:
                 seq.event(e)
                 if e["type"] == "part":
-                    src = ("scenario" if e.get("scenario") else
+                    src = (("scenario, verse" if e.get("verse") else "scenario") if e.get("scenario") else
                            "live veto" if e.get("live_veto") else f"AI drop {self.ai_drop:.2f}")
                     self.events.append((time.time(), e["from"], e["to"], src))
                     log.info("part %s -> %s (%.0f BPM, %s)", e["from"], e["to"], A.bpm, src)
@@ -287,7 +293,7 @@ class Engine:
         """Engine time at which the current scenario part started."""
         tu = tr.song_time(t_engine)
         last = None
-        for tz, _ in tr.changes:
+        for tz, _ in getattr(tr, "show_changes", tr.changes):
             if tz > tu:
                 break
             last = tz
@@ -744,6 +750,70 @@ class Engine:
             threading.Thread(target=self._run_layers, args=(gen, d), name="droplight-layers", daemon=True).start()
         else:
             self._drop_audio(d)
+            if self._parts_wanted() and d.get("layers_v") == LAYERS_VERSION:
+                if d.get("verse_v") != self._parts_version():
+                    threading.Thread(target=self._apply_parts, args=(d, d.get("id"), gen), name="droplight-parts",
+                                     daemon=True).start()
+
+    # ------------------------------------------------------------------ parts model (verse inside loud parts)
+    def _parts_wanted(self):
+        pm = self.cfg.get("parts_model") or {}
+        return bool(pm.get("enabled") and pm.get("path") and self._parts_ok)
+
+    def _parts_version(self):
+        from .parts_model import model_version
+        return model_version(self.cfg["parts_model"]["path"])
+
+    def _backfill_parts(self, d, sid):
+        if not self._apply_parts(d, sid, None):
+            self.__dict__.setdefault("_backfill_failed", set()).add(sid)
+
+    def _apply_parts(self, d, sid, gen=None, stems=None, parts=None):
+        """Mark verse beats with the parts model (from the song's stems) and store them in the scenario cache.
+        gen: the fetch generation of the playing song (None = backfill, the tracker is not touched). Never raises;
+        returns True when the marks were computed."""
+        from . import parts_model
+        from .scenario import Cache
+        pm = self.cfg["parts_model"]
+        name = d.get("name")
+        t0 = time.time()
+        try:
+            cache = Cache(self.cfg["scenario"]["cache_dir"])
+            if stems is None:
+                p = cache.dir / f"{sid}.stems.npz" if sid else None
+                if p is None or not p.exists():
+                    return False
+                with np.load(p) as z:
+                    stems = {k: z[k] for k in z.files}
+            if parts is None:
+                parts = ((cache.load(sid) if sid else None) or d).get("parts")
+            if parts is None or len(parts) != len(stems["beats"]):
+                log.info("parts model: %s skipped (beats do not match the stems)", name)
+                return False
+            verse, ver, P = parts_model.song_verse(stems, parts, pm["path"], float(pm["verse_threshold"]))
+        except Exception as e:
+            log.warning("parts model for %r failed: %s", name, e)
+            self.parts_last = {"name": name, "time": time.strftime("%H:%M:%S"), "error": str(e)[:160]}
+            return False
+        live = False
+        with self.lock:
+            if gen is not None and gen == self._fetch_gen and self.tracker.d is not None:
+                live = self.tracker.update_verse(verse)
+        if sid:
+            try:
+                cur = cache.load(sid)
+                if cur is not None and len(cur.get("parts") or []) == len(verse):
+                    cur.update(verse=verse, verse_v=ver)
+                    cache.save(sid, cur)
+            except Exception as e:
+                log.info("parts model: saving %s failed: %s", sid, e)
+        n = int(sum(verse))
+        self.parts_last = {"name": name, "time": time.strftime("%H:%M:%S"), "verse_beats": n, "beats": len(verse),
+                           "bars_verse": int((P.argmax(1) == parts_model.VERSE).sum()) if len(P) else 0,
+                           "bars": int(len(P)), "model": ver, "live": live,
+                           "seconds": round(time.time() - t0, 2)}
+        log.info("parts model: %s, verse on %d of %d beats (%.1f s)", name, n, len(verse), time.time() - t0)
+        return True
 
     # ------------------------------------------------------------------ layers (drums / bass / vocals / other)
     BACKFILL_IDLE_S = 120.0
@@ -774,6 +844,13 @@ class Engine:
             except Exception:
                 continue
             if d.get("layers_v") == LAYERS_VERSION or "beats" not in d:
+                if (d.get("layers_v") == LAYERS_VERSION and self._parts_wanted()
+                        and d.get("verse_v") != self._parts_version()
+                        and (cache.dir / f"{p.stem}.stems.npz").exists()):
+                    d.setdefault("id", p.stem)        # cheap (about a second): verse marks from the cached stems
+                    threading.Thread(target=self._backfill_parts, args=(d, p.stem), name="droplight-parts",
+                                     daemon=True).start()
+                    return
                 continue
             d.setdefault("id", p.stem)
             threading.Thread(target=self._backfill_one, args=(d, p.stem), name="droplight-layers-backfill",
@@ -808,6 +885,8 @@ class Engine:
                     self._layer_done(d.get("name"), "backfill", job, "cancelled")
                     return                              # cancelled: a song started, try again later
                 self._layer_done(d.get("name"), "backfill", job, "done")
+                if self._parts_wanted():
+                    self._apply_parts(d, sid, None, stems=getattr(job, "stems", None))
             log.info("layers backfill: %s done", d.get("name"))
         except Exception as e:
             self._backfill_failed.add(sid)
@@ -864,6 +943,9 @@ class Engine:
                 "song": {"has_layers": song_has_layers, "progress": self.layers_progress},
                 "now": beat_layers,
             },
+            "parts_model": {"available": bool(self._parts_ok), "enabled": self._parts_wanted(),
+                            "model": self._parts_version() if self._parts_wanted() else None,
+                            "last": self.parts_last},
             "labels": self._label_count(),
         }
 
@@ -988,6 +1070,9 @@ class Engine:
                     self.layers_progress = 0.0 if gen == self._fetch_gen else self.layers_progress
                 res = job.run()
                 self._layer_done(d.get("name"), "live", job, "done" if res else "cancelled")
+                if res and self._parts_wanted():
+                    self._apply_parts(d, sid, gen, stems=getattr(job, "stems", None),
+                                      parts=[int(x) for x in res[1]])
             except Exception as e:
                 log.warning("layers for %r failed: %s", d.get("name"), e)
                 self._layer_done(d.get("name"), "live", None, "error: " + str(e)[:120])

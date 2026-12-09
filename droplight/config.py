@@ -43,6 +43,9 @@ DEFAULT_CONFIG: dict = {
     "layers": {"enabled": True, "threads": 4},
     # developer tab in the panel (labelling buttons that only RECORD what plays, layer split status); hidden by default
     "dev": {"enabled": False},
+    # optional trained network that finds the verse inside the loud parts (needs PyTorch + layers); the verse plays
+    # with the calmer "groove" look. path = model file (.pt); verse_threshold = how sure the network must be
+    "parts_model": {"enabled": False, "path": "", "verse_threshold": 0.5},
     # AI model file (model_live.npz); empty = the model shipped with DropLight
     "model_path": "",
     "api": {"port": 8793},
@@ -309,6 +312,14 @@ def validate(cfg) -> list[str]:
     dv = sect("dev")
     if dv and not isinstance(dv.get("enabled"), bool):
         errs.append("dev.enabled: must be true/false")
+    pm = sect("parts_model")
+    if pm:
+        if not isinstance(pm.get("enabled"), bool):
+            errs.append("parts_model.enabled: must be true/false")
+        if not isinstance(pm.get("path"), str):
+            errs.append("parts_model.path: string")
+        if not _is_num(pm.get("verse_threshold")) or not 0 < pm["verse_threshold"] <= 1:
+            errs.append("parts_model.verse_threshold: number 0..1")
     if not isinstance(cfg.get("model_path"), str):
         errs.append("model_path: string (empty = built-in model)")
 

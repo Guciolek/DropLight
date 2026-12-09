@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Parts model (optional, `parts_model: {enabled, path, verse_threshold}`): after a song is split into layers, a small trained sequence network over the bars finds the sung verse inside the loud parts; those beats play with the calmer "groove" look, while build-ups, pauses and drops stay with the layer teacher. Needs PyTorch and a model file; the file is re-read when it changes (no restart), and cached songs with layers get their marks while nothing plays.
+
 ## 0.2.2
 - Scenario guard: a song scenario drives the show only when the sync is strong enough (`scenario.min_confidence`, default 0.55); live listening overrules a scripted drop / calm part after 2 bars of clear disagreement, and a scenario that keeps disagreeing (another version of the song, a shifted sync) is switched off for 30 s. Build-ups and pauses from the scenario are kept.
 - Long drops: every 16 bars a fresh entry (new palette and one bar of hits).
