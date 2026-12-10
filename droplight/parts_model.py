@@ -19,6 +19,7 @@ import importlib.util
 import logging
 import os
 import threading
+from pathlib import Path
 
 import numpy as np
 
@@ -29,6 +30,12 @@ log = logging.getLogger("droplight.parts")
 CLASSES = ("calm", "buildup", "verse", "drop")      # network output (chorus counts as drop for the lights)
 MEL_STEMS = ("mix", "drums", "bass", "vocals", "other")
 VERSE = 2
+DEFAULT_MODEL = Path(__file__).parent / "data" / "parts_model.pt"     # shipped model (empty path = this one)
+
+
+def resolve(path) -> str:
+    """The model file to use: ``path`` or, when empty, the model shipped with DropLight."""
+    return os.path.expanduser(path) if path else str(DEFAULT_MODEL)
 
 
 def available() -> bool:
@@ -169,7 +176,7 @@ _cache: dict = {}
 
 def load(path):
     """The model at ``path``, re-read when the file changed (new mtime / size). Raises when missing / broken."""
-    p = os.path.expanduser(path)
+    p = resolve(path)
     st = os.stat(p)
     ver = f"{int(st.st_mtime)}-{st.st_size}"
     with _lock:
@@ -184,7 +191,7 @@ def load(path):
 def model_version(path):
     """Version tag of the model file (changes when the file is replaced), or None when it does not exist."""
     try:
-        st = os.stat(os.path.expanduser(path))
+        st = os.stat(resolve(path))
     except OSError:
         return None
     return f"{int(st.st_mtime)}-{st.st_size}"

@@ -79,15 +79,18 @@ def test_engine_config_and_missing_model(tmp_path):
     from droplight.config import default_config, validate
     from droplight.engine import Engine
     cfg = default_config()
-    assert cfg["parts_model"] == {"enabled": False, "path": "", "verse_threshold": 0.5}
+    assert cfg["parts_model"] == {"enabled": True, "path": "", "verse_threshold": 0.5}
+    assert PM.resolve("") == str(PM.DEFAULT_MODEL) and PM.DEFAULT_MODEL.exists()      # shipped model
     assert not validate(cfg)
     bad = default_config()
     bad["parts_model"]["verse_threshold"] = 2
     assert any("verse_threshold" in e for e in validate(bad))
     cfg["scenario"]["cache_dir"] = str(tmp_path)
     eng = Engine(cfg, fetcher=None, seed=0, use_model=False)
+    assert eng._parts_wanted() == eng._parts_ok                          # on by default when PyTorch is there
+    eng.cfg["parts_model"]["enabled"] = False
     assert not eng._parts_wanted()                                       # disabled -> old behaviour
-    cfg["parts_model"].update(enabled=True, path=str(tmp_path / "missing.pt"))
+    eng.cfg["parts_model"].update(enabled=True, path=str(tmp_path / "missing.pt"))
     # a missing model file never breaks the song: no marks, an error note for the Dev tab
     d = {"name": "x", "id": "x", "parts": [3] * 8}
     stems = {"beats": np.arange(8, dtype=np.int32) * 20,

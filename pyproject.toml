@@ -21,6 +21,7 @@ classifiers = [
 [project.optional-dependencies]
 scenario = ["librosa>=0.10", "yt-dlp", "soundfile>=0.12", "ytmusicapi>=1.0", "mutagen>=1.45"]
 recognition = ["pyacoustid>=1.3", "shazamio>=0.6"]
+layers = ["torch", "torchaudio", "demucs>=4"]
 test = ["pytest>=7", "pytest-aiohttp>=1.0", "soundfile>=0.12", "mutagen>=1.45"]
 
 [project.scripts]
@@ -36,7 +37,7 @@ include-package-data = true
 include = ["droplight*"]
 
 [tool.setuptools.package-data]
-droplight = ["data/*.npz", "web/*", "web/**/*"]
+droplight = ["data/*.npz", "data/*.pt", "web/*", "web/**/*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "droplight.__version__"}

@@ -103,7 +103,8 @@ DropLight w `/opt/droplight`, zakłada użytkownika usługi `droplight` (w grupi
 np. `http://192.168.1.50:8793/`.
 
 - Uruchom go ponownie, żeby zaktualizować; ustawienia zostają.
-- Opcje: `--port N`, `--recognition` (dodatki do rozpoznawania po dźwięku), `--no-scenario`, `--no-start`,
+- Opcje: `--port N`, `--recognition` (dodatki do rozpoznawania po dźwięku), `--layers` (warstwy utworu i model
+  zwrotek, niżej), `--no-scenario`, `--no-start`,
   `--source <ścieżka albo adres git>`. Pomoc: `bash install.sh --help`.
 - Usuwanie: `sudo bash install.sh --uninstall` (z `--purge` usuwa też ustawienia i zapisane scenariusze).
 - Dziennik: `journalctl -u droplight -f`.
@@ -183,6 +184,17 @@ je po kolei po diodach.
 
 Przykład: `"lamps": [{"name": "Lewa", "type": "blebox", "host": "192.168.1.70", "role": "left"},
 {"name": "Prawa", "type": "blebox", "host": "192.168.1.71", "role": "right"}]`.
+
+## Warstwy utworu i model zwrotek (opcjonalnie)
+
+Instalacja: `sudo ./install.sh --layers` (PyTorch na procesor + Demucs, ok. 1 GB na dysku, zalecane 2 GB+ RAM).
+DropLight rozdziela wtedy każdy utwór na perkusję, bas, wokal i resztę, kawałek po kawałku od miejsca, które
+właśnie gra (utwory już zapisane rozdziela, gdy nic nie gra). Warstwy lepiej pokazują części utworu, a mała
+nauczona sieć dołączona do DropLight znajduje **śpiewaną zwrotkę w głośnych fragmentach**: te bity grają
+spokojniejszym efektem „groove”, a rozkręcenia i dropy zostają tam, gdzie były. Ustawienia:
+`"layers": {"enabled": true, "threads": 4}` i `"parts_model": {"enabled": true, "path": "", "verse_threshold": 0.5}`
+(pusta `path` = model dołączony do DropLight; podmieniony plik modelu działa bez restartu). Bez PyTorch obie
+funkcje są po prostu pomijane.
 
 ## Nauka z tego, co gra (opcjonalnie)
 

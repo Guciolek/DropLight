@@ -102,7 +102,8 @@ in `/opt/droplight`, creates the `droplight` service user (member of the `audio`
 for example `http://192.168.1.50:8793/`.
 
 - Run it again to update; your configuration is kept.
-- Options: `--port N`, `--recognition` (recognition-by-sound extras), `--no-scenario`, `--no-start`,
+- Options: `--port N`, `--recognition` (recognition-by-sound extras), `--layers` (song layers + verse model, see
+  below), `--no-scenario`, `--no-start`,
   `--source <path or git URL>`. Help: `bash install.sh --help`.
 - Remove: `sudo bash install.sh --uninstall` (add `--purge` to also delete the config and the song cache).
 - Logs: `journalctl -u droplight -f`.
@@ -183,6 +184,17 @@ as bars beside the LEDs, and **Test layout** lights them one by one after the LE
 
 Config example: `"lamps": [{"name": "Left", "type": "blebox", "host": "192.168.1.70", "role": "left"},
 {"name": "Right", "type": "blebox", "host": "192.168.1.71", "role": "right"}]`.
+
+## Song layers and the verse model (optional)
+
+Installed with `sudo ./install.sh --layers` (PyTorch for CPU + Demucs, about 1 GB on disk, 2 GB+ RAM recommended).
+DropLight then splits each song into drums / bass / vocals / other, a piece at a time starting where the song
+is playing (songs already in the cache are split while nothing plays). The layers give a better picture of the
+song's parts, and a small trained network shipped with DropLight finds the **sung verse inside the loud parts**:
+those beats play with the calmer "groove" look, while build-ups and drops stay where they were. Settings:
+`"layers": {"enabled": true, "threads": 4}` and `"parts_model": {"enabled": true, "path": "", "verse_threshold": 0.5}`
+(empty `path` = the shipped model; a replaced model file is picked up without a restart). Without PyTorch both are
+simply skipped.
 
 ## Learning from what plays (optional)
 

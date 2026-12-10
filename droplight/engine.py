@@ -758,7 +758,7 @@ class Engine:
     # ------------------------------------------------------------------ parts model (verse inside loud parts)
     def _parts_wanted(self):
         pm = self.cfg.get("parts_model") or {}
-        return bool(pm.get("enabled") and pm.get("path") and self._parts_ok)
+        return bool(pm.get("enabled") and self._parts_ok)
 
     def _parts_version(self):
         from .parts_model import model_version

@@ -14,6 +14,8 @@
 #   --port N         HTTP port of the panel/API (default: 8793)
 #   --no-scenario    skip the optional song-scenario extras (librosa, yt-dlp)
 #   --recognition    also install the recognition-by-sound extras (pyacoustid, shazamio)
+#   --layers         also install PyTorch (CPU) + Demucs: songs split into drums / bass / vocals / other,
+#                    a better part teacher and the verse model (about 1 GB on disk, needs 2 GB+ RAM)
 #   --no-start       install everything but do not enable/start the service
 #   --venv-only DIR  only create a virtualenv in DIR and pip install DropLight into it
 #                    (no apt, no user, no systemd; does not need root; useful for testing)
@@ -34,6 +36,7 @@ REF=main
 PORT=8793
 SCENARIO=1
 RECOGNITION=0
+LAYERS=0
 START=1
 UNINSTALL=0
 PURGE=0
@@ -57,6 +60,7 @@ while [ $# -gt 0 ]; do
         --port)        PORT=${2:?--port needs a value}; shift 2 ;;
         --no-scenario) SCENARIO=0; shift ;;
         --recognition) RECOGNITION=1; shift ;;
+        --layers)      LAYERS=1; shift ;;
         --no-start)    START=0; shift ;;
         --uninstall)   UNINSTALL=1; shift ;;
         --purge)       PURGE=1; shift ;;
@@ -131,6 +135,11 @@ install_venv() {
     say "Installing DropLight: $spec"
     "$venv/bin/python" -m pip install --quiet --upgrade pip wheel
     "$venv/bin/python" -m pip install --upgrade "$spec"
+    if [ "$LAYERS" -eq 1 ]; then
+        say "Installing PyTorch (CPU) + Demucs for song layers"
+        "$venv/bin/python" -m pip install --upgrade torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+        "$venv/bin/python" -m pip install --upgrade "demucs>=4"
+    fi
     "$venv/bin/python" -m droplight --version
 }
 

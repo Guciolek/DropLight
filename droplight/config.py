@@ -43,9 +43,10 @@ DEFAULT_CONFIG: dict = {
     "layers": {"enabled": True, "threads": 4},
     # developer tab in the panel (labelling buttons that only RECORD what plays, layer split status); hidden by default
     "dev": {"enabled": False},
-    # optional trained network that finds the verse inside the loud parts (needs PyTorch + layers); the verse plays
-    # with the calmer "groove" look. path = model file (.pt); verse_threshold = how sure the network must be
-    "parts_model": {"enabled": False, "path": "", "verse_threshold": 0.5},
+    # trained network that finds the verse inside the loud parts (needs the optional PyTorch + layers install); the
+    # verse plays with the calmer "groove" look. path = model file (.pt), empty = the model shipped with DropLight;
+    # verse_threshold = how sure the network must be
+    "parts_model": {"enabled": True, "path": "", "verse_threshold": 0.5},
     # AI model file (model_live.npz); empty = the model shipped with DropLight
     "model_path": "",
     "api": {"port": 8793},
