@@ -185,8 +185,30 @@ def search_youtube(title, artist="", duration=None, n=5):
     return ranked[0].id
 
 
+YTDLP_HINT = ("YouTube often blocks older yt-dlp releases; update it "
+              "(re-run install.sh or 'pip install -U yt-dlp' in DropLight's environment)")
+
+
+def _with_ytdlp_hint(exc):
+    """Append an update hint to HTTP 403 / bot-check errors from yt-dlp, else return exc unchanged."""
+    msg = str(exc)
+    if ("403" in msg or "Sign in to confirm" in msg) and YTDLP_HINT not in msg:
+        return RuntimeError(f"{msg} ({YTDLP_HINT})")
+    return exc
+
+
 def download_audio(video_id, out_dir, ytmusic=False):
     """Download the best audio stream into out_dir; returns the file path."""
+    try:
+        return _download_audio(video_id, out_dir, ytmusic)
+    except Exception as e:
+        hinted = _with_ytdlp_hint(e)
+        if hinted is e:
+            raise
+        raise hinted from e
+
+
+def _download_audio(video_id, out_dir, ytmusic=False):
     url = f"https://{'music' if ytmusic else 'www'}.youtube.com/watch?v={video_id}"
     ff = ffmpeg_location()
     try:

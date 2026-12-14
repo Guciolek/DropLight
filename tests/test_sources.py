@@ -323,3 +323,22 @@ def test_audio_for_soundcloud_uses_stored_or_rebuilt_url(tmp_path):
     with pytest.raises(RuntimeError):
         resolver.audio_for({"match": {"provider": "soundcloud", "id": "sc_abc"}}, {}, str(tmp_path),
                            providers=provs)
+
+
+def test_ytdlp_403_gets_update_hint(monkeypatch, tmp_path):
+    from droplight import scenario
+
+    def boom(*a, **k):
+        raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+    monkeypatch.setattr(scenario, "_download_audio", boom)
+    with pytest.raises(RuntimeError) as ei:
+        scenario.download_audio("abcdefghijk", str(tmp_path))
+    assert "403" in str(ei.value) and scenario.YTDLP_HINT in str(ei.value)
+
+    def other(*a, **k):
+        raise ValueError("no space left")
+
+    monkeypatch.setattr(scenario, "_download_audio", other)
+    with pytest.raises(ValueError):
+        scenario.download_audio("abcdefghijk", str(tmp_path))

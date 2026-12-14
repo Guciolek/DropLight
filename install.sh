@@ -135,6 +135,11 @@ install_venv() {
     say "Installing DropLight: $spec"
     "$venv/bin/python" -m pip install --quiet --upgrade pip wheel
     "$venv/bin/python" -m pip install --upgrade "$spec"
+    if "$venv/bin/python" -c "import yt_dlp" 2>/dev/null; then
+        # YouTube regularly breaks older yt-dlp releases (HTTP 403), so always take the newest one.
+        say "Updating yt-dlp"
+        "$venv/bin/python" -m pip install --quiet --upgrade "yt-dlp[default]"
+    fi
     if [ "$LAYERS" -eq 1 ]; then
         say "Installing PyTorch (CPU) + Demucs for song layers"
         "$venv/bin/python" -m pip install --upgrade torch torchaudio --index-url https://download.pytorch.org/whl/cpu
