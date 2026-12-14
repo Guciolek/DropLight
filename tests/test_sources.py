@@ -331,6 +331,7 @@ def test_ytdlp_403_gets_update_hint(monkeypatch, tmp_path):
     def boom(*a, **k):
         raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
 
+    monkeypatch.setattr(scenario, "YTDLP_RETRY_DELAYS", (0, 0))
     monkeypatch.setattr(scenario, "_download_audio", boom)
     with pytest.raises(RuntimeError) as ei:
         scenario.download_audio("abcdefghijk", str(tmp_path))
@@ -342,3 +343,32 @@ def test_ytdlp_403_gets_update_hint(monkeypatch, tmp_path):
     monkeypatch.setattr(scenario, "_download_audio", other)
     with pytest.raises(ValueError):
         scenario.download_audio("abcdefghijk", str(tmp_path))
+
+
+def test_provider_download_403_gets_update_hint(monkeypatch, tmp_path):
+    from droplight import scenario
+
+    def boom(*a, **k):
+        raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+
+    monkeypatch.setattr(scenario, "YTDLP_RETRY_DELAYS", (0,))
+    monkeypatch.setattr(providers, "_ytdlp_download", boom)
+    with pytest.raises(RuntimeError) as ei:
+        providers.ytdlp_download("https://www.youtube.com/watch?v=abcdefghijk", str(tmp_path))
+    assert scenario.YTDLP_HINT in str(ei.value)
+
+
+def test_ytdlp_403_is_retried(monkeypatch, tmp_path):
+    from droplight import scenario
+    calls = []
+
+    def flaky(url, out_dir):
+        calls.append(url)
+        if len(calls) < 3:
+            raise RuntimeError("ERROR: unable to download video data: HTTP Error 403: Forbidden")
+        return "ok"
+
+    monkeypatch.setattr(scenario, "YTDLP_RETRY_DELAYS", (0, 0))
+    monkeypatch.setattr(providers, "_ytdlp_download", flaky)
+    assert providers.ytdlp_download("u", str(tmp_path)) == "ok"
+    assert len(calls) == 3

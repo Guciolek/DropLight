@@ -197,15 +197,29 @@ def _with_ytdlp_hint(exc):
     return exc
 
 
+YTDLP_RETRY_DELAYS = (2.0, 5.0)
+
+
+def ytdlp_with_retry(fn, *args):
+    """Run a yt-dlp download; YouTube's HTTP 403s are often momentary, so retry those a few times
+    (with a fresh output dir state) and finally raise with an update hint."""
+    import time
+    for delay in (*YTDLP_RETRY_DELAYS, None):
+        try:
+            return fn(*args)
+        except Exception as e:
+            hinted = _with_ytdlp_hint(e)
+            if hinted is e:
+                raise
+            if delay is None:
+                raise hinted from e
+            log.info("yt-dlp got %s, retrying in %.0f s", str(e)[-40:], delay)
+            time.sleep(delay)
+
+
 def download_audio(video_id, out_dir, ytmusic=False):
     """Download the best audio stream into out_dir; returns the file path."""
-    try:
-        return _download_audio(video_id, out_dir, ytmusic)
-    except Exception as e:
-        hinted = _with_ytdlp_hint(e)
-        if hinted is e:
-            raise
-        raise hinted from e
+    return ytdlp_with_retry(_download_audio, video_id, out_dir, ytmusic)
 
 
 def _download_audio(video_id, out_dir, ytmusic=False):

@@ -62,6 +62,11 @@ def ytdlp_search(query: str) -> list[dict]:
 
 def ytdlp_download(url: str, out_dir: str) -> str:
     """Download the best audio stream of a YouTube / SoundCloud page into out_dir; returns the file path."""
+    from ..scenario import ytdlp_with_retry
+    return ytdlp_with_retry(_ytdlp_download, url, out_dir)
+
+
+def _ytdlp_download(url: str, out_dir: str) -> str:
     from ..scenario import ffmpeg_location
     ff = ffmpeg_location()
     try:
