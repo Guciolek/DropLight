@@ -209,13 +209,15 @@ files can be used to retrain the AI model on your own room's sound. A retrained 
 
 **Home Assistant 2026.11 or newer** (built-in Marketplace):
 
-1. **Settings → Marketplace → Add from link** → `https://github.com/Guciolek/DropLight` (until DropLight is in the
-   catalog; the inclusion request is pending).
+1. **Settings → Marketplace** → search for **DropLight**.
 2. Select **Install** — you land straight in the setup (step 3), no restart needed.
 
-**Older Home Assistant** with [HACS](https://hacs.xyz): HACS → ⋮ (top right) → **Custom repositories** →
-`https://github.com/Guciolek/DropLight`, type **Integration** → **Add**, then download **DropLight** and restart
-Home Assistant.
+**Older Home Assistant** with [HACS](https://hacs.xyz): HACS → search for **DropLight** → **Download**, then
+restart Home Assistant.
+
+If DropLight doesn't show up in the search (the catalog can take a few hours to refresh), add it by hand:
+Marketplace → **Add from link**, or HACS → ⋮ (top right) → **Custom repositories**, with
+`https://github.com/Guciolek/DropLight` (type **Integration** in HACS).
 
 3. **Settings → Devices & services → Add integration → DropLight**. Enter the host (address of the machine
    running DropLight, e.g. `192.168.1.50`) and port `8793`.

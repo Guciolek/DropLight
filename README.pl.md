@@ -209,13 +209,15 @@ DropLight). Szczegóły: [docs/api.md](docs/api.md#learning-files).
 
 **Home Assistant 2026.11 lub nowszy** (wbudowany Marketplace):
 
-1. **Ustawienia → Marketplace → Dodaj z linku** → `https://github.com/Guciolek/DropLight` (dopóki DropLight nie
-   trafi do katalogu; zgłoszenie czeka na przegląd).
+1. **Ustawienia → Marketplace** → wyszukaj **DropLight**.
 2. Wybierz **Zainstaluj** — od razu przejdziesz do ustawień (krok 3), bez ponownego uruchamiania.
 
-**Starszy Home Assistant** z [HACS](https://hacs.xyz): HACS → ⋮ (prawy górny róg) → **Custom repositories** →
-`https://github.com/Guciolek/DropLight`, typ **Integration** → **Add**, potem pobierz **DropLight** i uruchom
+**Starszy Home Assistant** z [HACS](https://hacs.xyz): HACS → wyszukaj **DropLight** → **Download**, potem uruchom
 ponownie Home Assistanta.
+
+Jeśli DropLight nie pojawia się w wyszukiwarce (odświeżenie katalogu może potrwać kilka godzin), dodaj go ręcznie:
+Marketplace → **Dodaj z linku** albo HACS → ⋮ (prawy górny róg) → **Custom repositories**, z adresem
+`https://github.com/Guciolek/DropLight` (w HACS typ **Integration**).
 
 3. **Ustawienia → Urządzenia oraz usługi → Dodaj integrację → DropLight**. Podaj adres komputera, na którym
    działa DropLight (np. `192.168.1.50`), i port `8793`.
