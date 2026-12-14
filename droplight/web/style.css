@@ -240,3 +240,6 @@ textarea { font-family: inherit; resize: vertical; }
 .dev-meters { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 14px; }
 .dev-meter { display: grid; grid-template-columns: 70px 1fr; align-items: center; gap: 8px; }
 #dev-history div { padding: 2px 0; border-bottom: 1px solid rgba(255, 255, 255, .05); }
+
+.share-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.share-row .btn { text-decoration: none; }

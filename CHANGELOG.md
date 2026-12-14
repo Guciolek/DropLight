@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- "Help improve the model" (panel → Settings): turn on learning-data collection and download an anonymous package (features only: no audio, titles, artists or exact dates; `GET /api/learning/export`) to attach to a GitHub issue (template "Learning data"). Nothing is sent automatically.
+
 ## 0.2.3
 - Song layers (optional, `install.sh --layers` = PyTorch CPU + Demucs, or `pip install droplight[layers]`): songs are split into drums / bass / vocals / other in chunks from the playing position (cached songs while idle); a better part teacher.
 - Dev tab (hidden unless `dev.enabled`): labelling buttons that only record what plays, layer split status.

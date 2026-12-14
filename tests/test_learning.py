@@ -138,3 +138,57 @@ def test_engine_feeds_collector_from_model(tmp_path):
     assert eng.check_learning() is None                          # no scenario: nothing to record
     assert eng.state()["learning"]["enabled"] is True
     eng.stop()
+
+
+def _fake_learning_dir(d):
+    d.mkdir(parents=True, exist_ok=True)
+    for i, sid in enumerate(("secret_song_1", "secret_song_2")):
+        for kind in ("live", "orig"):
+            np.savez_compressed(d / f"{kind}_{i}_{sid}.npz", logmel=np.random.rand(64, 2000).astype(np.float16),
+                                beats=np.arange(0, 2000, 20, dtype=np.int32), lab=np.zeros(100, np.int64),
+                                za=np.full(100, 3, np.int64), kind=np.array(kind), title=np.array("Secret Title"),
+                                artist=np.array("Secret Artist"), nazwa=np.array("Secret Title"),
+                                wykonawca=np.array("Secret Artist"), provider=np.array("youtube"), id=np.array(sid),
+                                tempo=np.array(128.0), offset_s=np.array(0.0), confidence=np.array(0.8),
+                                date=np.array("2026-12-01T20:15:00+01:00"), dl=np.array(46.4))
+    (d.parent / "labels.jsonl").write_text(json.dumps({"time": "2026-12-01T20:15:00", "unix": 1.0, "part": "drop",
+                                                       "song_t": 12.5, "synced": True, "id": "secret_song_1",
+                                                       "title": "Secret Title", "artist": "Secret Artist",
+                                                       "scenario_part": "drop", "live_part": "drop",
+                                                       "bpm": 128.0}) + "\n")
+
+
+def test_share_package_is_anonymous_and_incremental(tmp_path):
+    import io
+    import zipfile
+    learn = tmp_path / "data" / "learning"
+    _fake_learning_dir(learn)
+    col = Collector({"enabled": True, "dir": str(learn), "max_gb": 1})
+    assert col.status()["share"]["new_files"] == 4
+    data, info = col.export_package(labels_path=str(tmp_path / "data" / "labels.jsonl"), version="9.9")
+    assert info["files"] == 4 and info["songs"] == 2 and info["labels"] == 1 and info["left_for_next"] == 0
+    zf = zipfile.ZipFile(io.BytesIO(data))
+    names = zf.namelist()
+    assert "manifest.json" in names and "labels.jsonl" in names
+    blob = b"".join(zf.read(n) for n in names)
+    for secret in (b"secret_song", b"Secret Title", b"Secret Artist", b"20:15"):
+        assert secret not in blob, secret
+    npz = [n for n in names if n.endswith(".npz")]
+    ids = set()
+    for n in npz:
+        z = np.load(io.BytesIO(zf.read(n)))
+        assert set(z.files) <= {"logmel", "beats", "lab", "za", "kind", "id", "tempo", "offset_s", "confidence",
+                                "dl", "provider", "month"}
+        assert str(z["month"]) == "2026-12" and z["logmel"].shape == (64, 2000)
+        ids.add(str(z["id"]))
+    assert len(ids) == 2                                     # live + orig of one song share the hashed id
+    lab = json.loads(zf.read("labels.jsonl"))
+    assert lab["id"] in ids and "title" not in lab
+    # the next package: nothing new
+    col._share_cache = None
+    assert col.status()["share"]["new_files"] == 0
+    data2, info2 = col.export_package(labels_path=str(tmp_path / "data" / "labels.jsonl"))
+    assert data2 is None and info2["files"] == 0
+    # size limit: the rest is left for the next package
+    data3, info3 = col.export_package(only_new=False, max_bytes=len(zf.read(npz[0])) + 10)
+    assert info3["files"] == 1 and info3["left_for_next"] == 3

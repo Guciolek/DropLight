@@ -169,6 +169,19 @@
           <input type="number" min="0" step="10" data-path="scenario.max_length_s"></label>
       </div>
 
+      <div class="card" id="share-card">
+        <h2 data-i18n="share.title"></h2>
+        <p class="muted small" data-i18n="share.hint"></p>
+        <label class="switch-row"><span data-i18n="share.enabled"></span>
+          <input type="checkbox" class="switch" data-path="learning.enabled"></label>
+        <div id="share-status" class="muted small"></div>
+        <div class="share-row">
+          <button id="share-download" class="btn" data-i18n="share.download"></button>
+          <a id="share-send" class="btn ghost" target="_blank" rel="noopener" data-i18n="share.send"></a>
+        </div>
+        <p class="muted small" data-i18n="share.privacy"></p>
+      </div>
+
       <div class="card" id="sources-card">
         <h2 data-i18n="src.title"></h2>
         <p class="muted small" data-i18n="src.hint"></p>

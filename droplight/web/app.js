@@ -191,9 +191,35 @@ async function pollState() {
   }
 }
 
+function renderShare(s) {
+  const box = $("#share-status");
+  if (!box) return;
+  const ln = s.learning || {};
+  const sh = ln.share;
+  box.textContent = !ln.enabled ? t("share.off")
+    : sh ? t("share.status", { files: sh.files, mb: sh.mb, new: sh.new_files, new_mb: sh.new_mb }) : "";
+  $("#share-download").disabled = !(sh && sh.new_files > 0);
+}
+
+async function downloadShare() {
+  try {
+    const r = await fetch(API + "learning/export");
+    if (r.status === 404) { toast(t("share.nothing")); return; }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    const info = JSON.parse(r.headers.get("X-DropLight-Package") || "{}");
+    const blob = await r.blob();
+    const m = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") || "");
+    const a = el("a", { href: URL.createObjectURL(blob), download: m ? m[1] : "droplight-learning.zip" });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+    toast(t("share.done", { files: info.files ?? "?" }));
+  } catch (e) { toast(t("err.request") + ": " + e.message, true); }
+}
+
 function renderState() {
   const s = state;
   if (!s) return;
+  renderShare(s);
   const pw = $("#power");
   pw.classList.toggle("on", !!s.enabled);
   pw.classList.toggle("off", !s.enabled);
@@ -817,6 +843,8 @@ async function previewEffect(id) {
 function initFooter() {
   $("#gh-link").href = GITHUB_URL;
   $("#sup-buycoffee").href = BUYCOFFEE_URL;
+  $("#share-send").href = GITHUB_URL + "/issues/new?template=learning-data.yml";
+  $("#share-download").addEventListener("click", downloadShare);
   $("#sup-bmac").href = BMAC_URL;
   $("#sup-ghs").href = SPONSORS_URL;
 }

@@ -22,6 +22,7 @@ Errors are returned as `{"ok": false, "errors": ["..."]}` with HTTP 400 (bad inp
 | GET | `/api/state` | – | current state, see below |
 | POST | `/api/on` | – | state (show on) |
 | POST | `/api/off` | – | state (show off) |
+| GET | `/api/learning/export` | `?all=1` (optional: everything, not only new files) | anonymous ZIP of the learning files for sharing (see [Sharing learning data](#sharing-learning-data)); 404 when nothing new; header `X-DropLight-Package` = JSON summary |
 | POST | `/api/mark` | `{"note": "..."}` (optional) | snapshot saved to `marks.jsonl` next to the learning folder ("something looks wrong right now": song, position, scripted vs heard part, sync, last 90 s of part changes) |
 | POST | `/api/brightness` | `{"value": 0..255}` | state |
 
@@ -171,4 +172,20 @@ With `learning.enabled` the engine writes to `learning.dir` (never audio, only f
 | `title`, `artist`, `provider`, `id` | str | the song and where its audio for the scenario came from |
 | `tempo`, `offset_s`, `confidence`, `dl`, `date` | | BPM, song time of frame 0 [s], mean sync confidence, length [s], ISO date |
 
-`/api/state` also reports `"lamps": <count>` and `"learning": {"enabled", "recording", "last_saved"}`.
+`/api/state` also reports `"lamps": <count>` and `"learning": {"enabled", "recording", "last_saved", "share": {"files", "mb", "new_files", "new_mb"}}`.
+
+## Sharing learning data
+
+Opt-in and manual: nothing is ever sent automatically. In the panel (**Settings → Help improve the model**) the user
+turns on `learning.enabled`, and later downloads a package (`GET /api/learning/export`) and attaches it to a
+GitHub issue (template "Learning data"). The ZIP holds:
+
+- `live_<id>.npz` / `orig_<id>.npz`: `logmel`, `beats`, `lab`, `za`, `kind`, `tempo`, `offset_s`, `confidence`, `dl`,
+  `provider`, `month` (YYYY-MM). `<id>` is a salted hash of the song id (random salt per install, stored in
+  `learning.dir/.share_salt`), so songs are never named, but the live and original file of one song pair up.
+- `labels.jsonl` (when the Dev tab labels exist): `id` (same hash), `part`, `song_t`, `synced`, `scenario_part`,
+  `live_part`, `bpm`.
+- `manifest.json`: `format`, `droplight` version, counts, `left_for_next`.
+
+Titles, artists, file names, exact dates, addresses and audio are never included. Newest songs first, up to 24 MB per
+package; exported files are remembered (`exported.json`, `exported_labels`), so the next package holds only new ones.

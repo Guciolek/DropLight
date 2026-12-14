@@ -207,3 +207,21 @@ def test_config_defaults_and_validation(tmp_path):
     cfg["show"]["disabled_effects"] = ["nope"]
     cfg["show"]["palettes"] = ["fire", "x"]
     assert len(cfgmod.validate(cfg)) == 2
+
+
+async def test_learning_export(client, engine, tmp_path):
+    from test_learning import _fake_learning_dir
+    learn = tmp_path / "data" / "learning"
+    engine.learning.configure({"enabled": True, "dir": str(learn), "max_gb": 1})
+    engine.cfg["learning"]["dir"] = str(learn)
+    r = await client.get("/api/learning/export")
+    assert r.status == 404
+    _fake_learning_dir(learn)
+    engine.learning._share_cache = None
+    r = await client.get("/api/learning/export")
+    assert r.status == 200 and r.content_type == "application/zip"
+    assert "attachment" in r.headers["Content-Disposition"]
+    info = json.loads(r.headers["X-DropLight-Package"])
+    assert info["files"] == 4 and info["labels"] == 1
+    assert len(await r.read()) > 1000
+    assert (await client.get("/api/learning/export")).status == 404

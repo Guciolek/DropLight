@@ -110,6 +110,18 @@ async def mark(request):
     return web.json_response(await _blocking(_engine(request).mark, note))
 
 
+async def learning_export(request):
+    only_new = request.query.get("all") not in ("1", "true")
+    data, info = await _blocking(_engine(request).share_package, only_new)
+    if data is None:
+        return web.json_response({"error": "nothing new to share", **info}, status=404)
+    import datetime as _dt
+    name = f"droplight-learning-{_dt.date.today().isoformat()}.zip"
+    return web.Response(body=data, content_type="application/zip",
+                        headers={"Content-Disposition": f'attachment; filename="{name}"',
+                                 "X-DropLight-Package": json.dumps(info)})
+
+
 async def get_config(request):
     return web.json_response(_engine(request).get_config())
 
@@ -275,6 +287,7 @@ def create_app(engine, web_dir: Path | None = None) -> web.Application:
     r.add_post("/api/mark", mark)
     r.add_get("/api/dev", dev_state)
     r.add_post("/api/dev/label", dev_label)
+    r.add_get("/api/learning/export", learning_export)
     r.add_get("/api/config", get_config)
     r.add_put("/api/config", put_config)
     r.add_get("/api/effects", effects)

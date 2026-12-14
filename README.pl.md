@@ -205,6 +205,11 @@ cechy oryginalnego nagrania, gdy są dostępne; folder nigdy nie przekracza `max
 model AI na dźwięku z własnego pokoju. Douczony model wczytuje się z `"model_path"` (puste = model dołączony do
 DropLight). Szczegóły: [docs/api.md](docs/api.md#learning-files).
 
+**Podziel się (opcjonalnie, dziękuję!):** w panelu **Ustawienia → Pomóż ulepszyć model** widać, co zostało zebrane,
+i można pobrać anonimową paczkę (bez dźwięku, tytułów, wykonawców i dokładnych dat). Dołącz ją do
+[zgłoszenia na GitHubie](https://github.com/Guciolek/DropLight/issues/new?template=learning-data.yml); modelowi
+najbardziej brakuje danych z innych pokoi, mikrofonów i przystawek. Nic nie wysyła się samo.
+
 ## Home Assistant
 
 **Home Assistant 2026.11 lub nowszy** (wbudowany Marketplace):

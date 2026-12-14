@@ -951,6 +951,12 @@ class Engine:
 
     DEV_LABELS = ("verse", "chorus", "buildup", "drop", "calm", "undo")
 
+    def share_package(self, only_new: bool = True):
+        """Anonymous learning package (ZIP bytes, info) for the user to send to the DropLight author; see
+        :meth:`droplight.learning.Collector.export_package`."""
+        from . import __version__
+        return self.learning.export_package(only_new=only_new, labels_path=self._labels_path(), version=__version__)
+
     def _labels_path(self):
         base = os.path.dirname(os.path.expanduser(self.cfg["learning"]["dir"]).rstrip("/")) or "."
         return os.path.join(base, "labels.jsonl")

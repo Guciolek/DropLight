@@ -98,6 +98,10 @@ class Collector:
         st = {"enabled": self.enabled, "recording": self.seg is not None and self.seg["steady"]}
         if self.enabled:
             st["last_saved"] = self.last_saved
+            try:
+                st["share"] = self.share_summary()
+            except Exception:
+                pass
         return st
 
     # ---------- audio ----------
@@ -298,6 +302,125 @@ class Collector:
             np.savez_compressed(f, **{k: (np.asarray(v) if not isinstance(v, str) else np.array(v))
                                       for k, v in arrays.items()})
         os.replace(tmp, path)
+
+    # ---------- sharing (opt-in, the user downloads a package and sends it himself) ----------
+    def _salt(self):
+        """Random per-install salt: song ids are hashed with it, so a package never names the songs, while the same
+        song stays the same id across packages of one install (live + original pair up, repeats deduplicate)."""
+        p = self.dir / ".share_salt"
+        try:
+            return p.read_text().strip()
+        except Exception:
+            import secrets
+            self.dir.mkdir(parents=True, exist_ok=True)
+            s = secrets.token_hex(16)
+            p.write_text(s)
+            return s
+
+    def _exported(self):
+        try:
+            return set(json.loads((self.dir / "exported.json").read_text()))
+        except Exception:
+            return set()
+
+    def _labels_done(self):
+        try:
+            return int((self.dir / "exported_labels").read_text())
+        except Exception:
+            return 0
+
+    def share_summary(self):
+        """{files, mb, new_files, new_mb} of the learning folder (cached for 30 s; cheap enough for /api/state)."""
+        now = self.clock()
+        c = getattr(self, "_share_cache", None)
+        if c and now - c[0] < 30:
+            return c[1]
+        files = sorted(self.dir.glob("*.npz")) if self.dir.exists() else []
+        done = self._exported()
+        size = sum(p.stat().st_size for p in files)
+        new = [p for p in files if p.name not in done]
+        out = {"files": len(files), "mb": round(size / 1e6, 1), "new_files": len(new),
+               "new_mb": round(sum(p.stat().st_size for p in new) / 1e6, 1)}
+        self._share_cache = (now, out)
+        return out
+
+    def export_package(self, max_bytes=24_000_000, only_new=True, labels_path=None, version=""):
+        """Build an anonymous ZIP for sharing: features and labels only (no audio, no titles, artists, file names or
+        exact dates). Newest songs first, live recordings with their original, up to ``max_bytes`` (GitHub accepts
+        25 MB attachments). Returns (zip bytes, info) or (None, info) when there is nothing to send. Exported files
+        are remembered, so the next package holds only new ones."""
+        import hashlib
+        import io
+        import zipfile
+        salt = self._salt()
+        anon = lambda sid: hashlib.sha256((salt + str(sid)).encode()).hexdigest()[:16]
+        files = sorted(self.dir.glob("*.npz"), key=lambda p: p.stat().st_mtime, reverse=True) \
+            if self.dir.exists() else []
+        done = self._exported() if only_new else set()
+        todo = [p for p in files if p.name not in done]
+        keep = ("logmel", "beats", "lab", "za")
+        buf = io.BytesIO()
+        added, total, songs = [], 0, set()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
+            for p in todo:
+                try:
+                    z = np.load(p)
+                    kind = str(z["kind"]) if "kind" in z.files else ("orig" if p.name.startswith("orig_") else "live")
+                    sid = anon(z["id"]) if "id" in z.files else anon(p.stem)
+                    arrays = {k: z[k] for k in keep if k in z.files}
+                    for k in ("tempo", "offset_s", "confidence", "dl", "provider"):
+                        if k in z.files:
+                            arrays[k] = z[k]
+                    if "date" in z.files:
+                        arrays["month"] = np.array(str(z["date"])[:7])
+                    arrays["kind"] = np.array(kind)
+                    arrays["id"] = np.array(sid)
+                except Exception as e:
+                    log.info("learning: %s skipped in the package: %s", p.name, e)
+                    continue
+                one = io.BytesIO()
+                np.savez_compressed(one, **arrays)
+                data = one.getvalue()
+                if total + len(data) > max_bytes:
+                    continue
+                n = sum(1 for a in added if a[1] == sid and a[2] == kind)
+                zf.writestr(f"{kind}_{sid}{'_' + str(n) if n else ''}.npz", data)
+                added.append((p.name, sid, kind))
+                songs.add(sid)
+                total += len(data)
+            labels, n_lines = [], 0
+            lab_done = self._labels_done() if only_new else 0
+            if labels_path and os.path.exists(labels_path):
+                for i, line in enumerate(open(labels_path, encoding="utf-8")):
+                    n_lines = i + 1
+                    if i < lab_done:
+                        continue
+                    try:
+                        r = json.loads(line)
+                    except Exception:
+                        continue
+                    if not r.get("id"):
+                        continue
+                    labels.append({"id": anon(r["id"]), "part": r.get("part"), "song_t": r.get("song_t"),
+                                   "synced": r.get("synced"), "scenario_part": r.get("scenario_part"),
+                                   "live_part": r.get("live_part"), "bpm": r.get("bpm")})
+                if labels:
+                    zf.writestr("labels.jsonl", "".join(json.dumps(r) + "\n" for r in labels))
+            info = {"format": 1, "droplight": version, "files": len(added), "songs": len(songs),
+                    "labels": len(labels), "bytes": total,
+                    "left_for_next": len(todo) - len(added)}
+            if not added and not labels:
+                return None, info
+            zf.writestr("manifest.json", json.dumps(info, indent=1))
+        if added:
+            done = self._exported() | {a[0] for a in added}
+            tmp = self.dir / "exported.json.tmp"
+            tmp.write_text(json.dumps(sorted(done)))
+            os.replace(tmp, self.dir / "exported.json")
+        if labels:
+            (self.dir / "exported_labels").write_text(str(n_lines))
+        self._share_cache = None
+        return buf.getvalue(), info
 
     def _cap(self, idx):
         files = sorted(self.dir.glob("*.npz"), key=lambda p: p.stat().st_mtime)

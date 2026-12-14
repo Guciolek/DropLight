@@ -205,6 +205,11 @@ file per play, plus the original track's features when available; the folder nev
 files can be used to retrain the AI model on your own room's sound. A retrained model is loaded from
 `"model_path"` (empty = the model that comes with DropLight). Details: [docs/api.md](docs/api.md#learning-files).
 
+**Share it (optional, thank you!):** in the panel, **Settings → Help improve the model** shows what was collected and
+gives you an anonymous package to download (no audio, titles, artists or exact dates). Attach it to a
+[GitHub issue](https://github.com/Guciolek/DropLight/issues/new?template=learning-data.yml); data from other rooms,
+microphones and grabbers is what the model needs most. Nothing is ever sent automatically.
+
 ## Home Assistant
 
 **Home Assistant 2026.11 or newer** (built-in Marketplace):

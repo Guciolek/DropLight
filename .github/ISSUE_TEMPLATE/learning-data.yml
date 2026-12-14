@@ -1,0 +1,33 @@
+name: Learning data / Dane do nauki
+description: Share an anonymous learning package to improve the AI model / Wyślij anonimową paczkę do nauki modelu
+title: "Learning data"
+labels: ["learning-data"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you! Download the package in the panel (**Settings → Help improve the model → Download package**) and drag the `.zip` file into the field below (GitHub accepts files up to 25 MB).
+        The package holds only numbers describing the sound and the song parts: no audio, titles, artists, addresses or exact dates.
+
+        Dziękuję! Pobierz paczkę w panelu (**Ustawienia → Pomóż ulepszyć model → Pobierz paczkę**) i przeciągnij plik `.zip` w pole poniżej (GitHub przyjmuje pliki do 25 MB).
+        Paczka zawiera tylko liczby opisujące brzmienie i części utworów: bez dźwięku, tytułów, wykonawców, adresów i dokładnych dat.
+  - type: textarea
+    id: package
+    attributes:
+      label: Package / Paczka (.zip)
+      description: Drag the file here / Przeciągnij tu plik
+    validations:
+      required: true
+  - type: dropdown
+    id: source
+    attributes:
+      label: Audio input / Wejście dźwięku
+      options:
+        - Microphone / Mikrofon
+        - Line-in / Wejście liniowe
+        - HDMI grabber / Przystawka HDMI
+        - Other / Inne
+  - type: textarea
+    id: room
+    attributes:
+      label: Optional notes (room, speakers, music style) / Uwagi (pokój, głośniki, rodzaj muzyki) — optional
