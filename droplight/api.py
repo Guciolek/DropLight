@@ -128,7 +128,7 @@ async def get_config(request):
 
 async def put_config(request):
     body = await _json_body(request)
-    errs = _engine(request).apply_config(body)
+    errs = await _blocking(_engine(request).apply_config, body)     # may restart the audio input (seconds)
     if errs:
         return web.json_response({"ok": False, "errors": errs}, status=400)
     return web.json_response({"ok": True})

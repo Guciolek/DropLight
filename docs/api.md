@@ -25,6 +25,7 @@ Errors are returned as `{"ok": false, "errors": ["..."]}` with HTTP 400 (bad inp
 | GET | `/api/learning/export` | `?all=1` (optional: everything, not only new files) | anonymous ZIP of the learning files for sharing (see [Sharing learning data](#sharing-learning-data)); 404 when nothing new; header `X-DropLight-Package` = JSON summary |
 | POST | `/api/mark` | `{"note": "..."}` (optional) | snapshot saved to `marks.jsonl` next to the learning folder ("something looks wrong right now": song, position, scripted vs heard part, sync, last 90 s of part changes) |
 | POST | `/api/brightness` | `{"value": 0..255}` | state |
+| GET | `/api/dev` | – | only with `dev.enabled`: layer split status, parts model, label count and `timing` = `{"fps", "stalls", "frame_gap_ms", "render_ms", "audio_ms"}` (p50 / p99 / max of the last minute; a stall is a frame gap over 250 ms) |
 
 `GET /api/state`:
 

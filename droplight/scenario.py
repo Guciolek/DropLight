@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 from collections import deque
 from pathlib import Path
 
@@ -349,7 +350,8 @@ class ScenarioTracker:
     TIMEOUT_S = 12.0       # without confirmation for this long -> back to the model
     JUMP_MARGIN = 0.1      # correlation margin needed to move a locked offset by more than 0.5 s
 
-    def __init__(self):
+    def __init__(self, lock=None):
+        self.lock = lock or threading.RLock()       # the engine passes its own lock
         self.d = None
         self.live = deque(maxlen=int(40 / PERIOD))     # (engine t, k, e) every PERIOD
         self._acc = []
@@ -452,10 +454,15 @@ class ScenarioTracker:
         live: copy of self.live taken under the engine lock (matching runs outside the audio thread).
         Without any position from a player (song recognised by sound, or no position yet) the whole song is
         searched; ambiguous places (repeated choruses) are resolved over several rounds."""
-        live = list(self.live) if live is None else live
-        if self.d is None or len(live) < self.WINDOW_S / PERIOD:
-            return self.active(t_unix)
-        self.last_match = t_unix
+        with self.lock:
+            live = list(self.live) if live is None else live
+            d, delta, features = self.d, self.delta, getattr(self, "features", None)
+            if d is None or len(live) < self.WINDOW_S / PERIOD:
+                return self.active(t_unix)
+            self.last_match = t_unix
+            player_pos = self.player_position(t_unix)
+        # the correlation runs without the lock; the song may change or be seeked meanwhile, so its result is only
+        # used when the song and the offset are still the ones it was computed for
         L = live[-int(self.WINDOW_S / PERIOD):]
         lt = np.array([x[0] for x in L])
         lk = np.array([x[1] for x in L], np.float32)
@@ -463,21 +470,29 @@ class ScenarioTracker:
         f_live = _envelope(lk, le)
         n = f_live.shape[1]
         glob = False
-        if self.delta is not None:
-            center, span = lt[0] + self.delta, 1.5
+        if delta is not None:
+            center, span = lt[0] + delta, 1.5
         else:
-            p = self.player_position(t_unix)
+            p = player_pos
             if p is None:
                 glob = True
                 center, span = 0.0, 1e9
             else:
                 center, span = p - (t_engine - lt[0]), self.SEARCH_S
         i0 = max(0, int((center - span) / PERIOD))
-        i1 = min(self.features.shape[1] - n, int((center + span) / PERIOD))
+        i1 = min(features.shape[1] - n, int((center + span) / PERIOD))
         if i1 <= i0:
-            return self.active(t_unix)
+            with self.lock:
+                return self.active(t_unix)
         fl = (f_live - f_live.mean(1, keepdims=True)) / (f_live.std(1, keepdims=True) + 1e-6)
-        res = _ncc_scan(self.features, fl, i0, i1)
+        res = _ncc_scan(features, fl, i0, i1)
+        with self.lock:
+            if self.d is not d or self.delta != delta:
+                return self.active(t_unix)
+            return self._use_match(res, i0, lt, glob, t_unix)
+
+    def _use_match(self, res, i0, lt, glob, t_unix):
+        """Second half of :meth:`match` (under the lock): pick the peak and update the offset."""
         if glob:
             self._match_global(res, i0, float(lt[0]), t_unix)
             return self.active(t_unix)

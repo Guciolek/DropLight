@@ -18,6 +18,8 @@ import time
 
 import numpy as np
 
+from . import runtime
+
 log = logging.getLogger("droplight.layers")
 
 SR = 22050
@@ -51,6 +53,7 @@ def _get_model(threads):
             m = get_model("htdemucs")
             m.eval()
             _model = m
+            runtime.freeze_once("layers")        # PyTorch's ~200 000 objects: a full collection would take > 100 ms
     return _model
 
 

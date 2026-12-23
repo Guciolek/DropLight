@@ -2,11 +2,29 @@
 from __future__ import annotations
 
 import argparse
+import atexit
 import logging
+import logging.handlers
 import os
+import queue
 
 from . import __version__
 from . import config as cfgmod
+
+
+def _setup_logging(level):
+    """Log through a queue: a slow log target (journal, SD card) must not hold up the audio and light threads."""
+    out = logging.StreamHandler()
+    out.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
+    q = queue.SimpleQueue()
+    root = logging.getLogger()                  # not basicConfig: it would format every line twice
+    root.setLevel(level.upper())
+    root.addHandler(logging.handlers.QueueHandler(q))
+    listener = logging.handlers.QueueListener(q, out)
+    listener.start()
+    atexit.register(listener.stop)
+    for name in ("httpx", "httpx2"):            # one line per HTTP request of the model download check
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 def main(argv=None):
@@ -20,7 +38,7 @@ def main(argv=None):
     ap.add_argument("--version", action="version", version=f"droplight {__version__}")
     args = ap.parse_args(argv)
 
-    logging.basicConfig(level=args.log_level.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    _setup_logging(args.log_level)
     log = logging.getLogger("droplight")
     path = os.path.expanduser(args.config)
     existed = os.path.exists(path)
@@ -30,7 +48,9 @@ def main(argv=None):
 
     from .api import run
     from .engine import Engine
+    from .runtime import tune_process
     engine = Engine(cfg, config_path=path)
+    tune_process()
     engine.start(audio=not args.no_audio)
     port = args.port or int(cfg["api"]["port"])
     log.info("DropLight %s: %d LEDs, layout %s, http://%s:%d/", __version__, engine.geo.n,

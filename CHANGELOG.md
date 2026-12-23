@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased
+- Smoother lights while a song is downloaded, analysed or split into layers: background Python work no longer holds up the light and audio threads, no long garbage-collection pauses, memory is given back after every layer split.
+- A stall no longer ends in a burst of late frames; host names are resolved in the background, a busy network drops a frame instead of blocking.
+- A player that reports "playing" without a title (or a repeated "idle") no longer cancels the layer backfill, which then downloaded the same song again every 30 s. The backfill stops when sound starts.
+- Audio input: restarted when it hangs, survives errors in the analysis, larger ALSA buffer (no added delay).
+- Long silence counts as one pause, not an endless pause / calm loop; repeated on / off commands are not logged or saved again.
+- `GET /api/dev`: `timing` (frame gaps, render and audio times of the last minute, stalls).
 - "Help improve the model" (panel → Settings): turn on learning-data collection and download an anonymous package (features only: no audio, titles, artists or exact dates; `GET /api/learning/export`) to attach to a GitHub issue (template "Learning data"). Nothing is sent automatically.
 
 ## 0.2.3

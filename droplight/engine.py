@@ -40,6 +40,7 @@ from .lamps import LampManager, to_hex
 from .layers import VERSION as LAYERS_VERSION
 from .learning import Collector
 from .outputs import OutputManager
+from .runtime import FrameClock, Timing, freeze_once, release_memory
 from .analysis import SR
 from .scenario import ScenarioTracker
 from .sequencer import LayoutTest, PreviewDriver, Sequencer
@@ -70,7 +71,7 @@ class Engine:
                              disabled=s["disabled_effects"], palettes=s["palettes"])
         self.analyzer = Analyzer()
         self.hybrid = Hybrid()
-        self.tracker = ScenarioTracker()
+        self.tracker = ScenarioTracker(lock=self.lock)
         self.guard = ScenarioGuard(self.cfg["scenario"].get("min_confidence", 0.55))
         self.scen_used = False
         self.events = deque(maxlen=200)       # recent part changes (for marks from the phone)
@@ -115,6 +116,9 @@ class Engine:
         self._make_spotify()
         self.recognition = RecognitionManager(SR, clock=lambda: self.wall_clock(), recognizers=recognizers)
         self.recognition.configure(self.cfg["recognition"])
+        self.timing = Timing()
+        self._config_lock = threading.Lock()
+        self._backfill_done = {}         # song id -> (file time, parts model version): nothing left to do
         self._stop = threading.Event()
         self._threads = []
 
@@ -173,6 +177,13 @@ class Engine:
     # ------------------------------------------------------------------ audio path
     def feed(self, block):
         """Process one HOP-sample float32 block (called from the audio thread or tests)."""
+        t0 = time.monotonic()
+        try:
+            return self._feed(block)
+        finally:
+            self.timing.audio_block(time.monotonic() - t0)
+
+    def _feed(self, block):
         block = np.asarray(block, np.float32)
         self.recognition.push(block)
         now = time.monotonic()
@@ -355,34 +366,42 @@ class Engine:
         return frame
 
     def _light_loop(self):
-        nxt = time.monotonic()
+        clock = FrameClock(time.monotonic())
+        last_error = None
         while not self._stop.is_set():
             period = 1.0 / max(1.0, float(self.cfg["show"]["fps"]))
-            nxt += period
+            t0 = time.monotonic()
             try:
                 self.tick()
             except Exception:
-                log.exception("render failed")
-            delay = nxt - time.monotonic()
-            if delay < -0.5:
-                nxt = time.monotonic()
-            elif delay > 0:
+                if last_error is None or t0 - last_error > 30:      # not 40 tracebacks per second
+                    last_error = t0
+                    log.exception("render failed")
+            now = time.monotonic()
+            self.timing.frame(t0, now)
+            delay = clock.delay(now, period)
+            if delay > 0:
                 self._stop.wait(delay)
 
     def _housekeeping_loop(self):
-        last_power = 0.0
+        self._last_power = 0.0
         while not self._stop.wait(2.0):
-            try:
-                self.match_scenario()
-                self.check_recognition()
-                self.check_learning()
-                self.check_layers_backfill()
-                if (self.cfg["show"]["enabled"] or self.overlay_active()) and time.monotonic() - last_power > 5:
-                    last_power = time.monotonic()
-                    self.outputs.power_on()
-                    self.lamps.power_on()
-            except Exception:
-                log.exception("housekeeping failed")
+            for step in (self.check_audio, self.match_scenario, self.check_recognition, self.check_learning,
+                         self.check_layers_backfill, self.check_power):
+                try:                            # one failing step must not stop the others
+                    step()
+                except Exception:
+                    log.exception("housekeeping failed (%s)", step.__name__)
+
+    def check_audio(self):
+        if self.audio is not None:
+            self.audio.check()
+
+    def check_power(self):
+        if (self.cfg["show"]["enabled"] or self.overlay_active()) and time.monotonic() - self._last_power > 5:
+            self._last_power = time.monotonic()
+            self.outputs.power_on()
+            self.lamps.power_on()
 
     def match_scenario(self):
         if self.tracker.d is None or not self.cfg["scenario"]["enabled"]:
@@ -507,6 +526,7 @@ class Engine:
 
     # ------------------------------------------------------------------ state
     def state(self) -> dict:
+        learning = self.learning.status()       # reads the learning folder: never under the engine lock
         with self.lock:
             tr = self.tracker
             synced = bool(self.cfg["scenario"]["enabled"] and tr.active(self.wall_clock()))
@@ -543,7 +563,7 @@ class Engine:
                           "error": getattr(self.audio, "error", None)},
                 "n_leds": self.geo.n,
                 "lamps": len(self.cfg["lamps"]),
-                "learning": self.learning.status(),
+                "learning": learning,
                 "version": __version__,
                 "brightness": int(self.cfg["show"]["brightness"]),
             }
@@ -571,12 +591,11 @@ class Engine:
     def set_enabled(self, on: bool):
         on = bool(on)
         was = self.cfg["show"]["enabled"]
+        if on == was:                           # e.g. an automation that repeats the current state every minute
+            return
         self.cfg["show"]["enabled"] = on
         self._save()
-        if on and not was:
-            threading.Thread(target=self._power_on_all, daemon=True).start()
-        elif was and not on:
-            threading.Thread(target=self._restore_all, daemon=True).start()
+        threading.Thread(target=self._power_on_all if on else self._restore_all, daemon=True).start()
         log.info("show %s", "ON" if on else "OFF")
 
     def _power_on_all(self):
@@ -689,6 +708,8 @@ class Engine:
                     self.tracker.position(*self.media_pos)
         else:
             with self.lock:
+                if self.song_key is None and self.song["title"] is None:
+                    return                  # nothing was playing: a repeated "idle" must not cancel the backfill
                 cur = self.SOURCE_CLASS.get(self.song_source) if self.song["title"] else None
                 if cur is not None and cur != cls:
                     return                  # e.g. Spotify idle must not stop a song reported by Home Assistant
@@ -730,6 +751,8 @@ class Engine:
             log.warning("scenario for %r failed: %s", title, e)
             status("error")
             return
+        finally:
+            freeze_once("song analysis")            # librosa, yt-dlp ... stay loaded from now on
         with self.lock:
             if gen != self._fetch_gen or not d:
                 return
@@ -822,7 +845,12 @@ class Engine:
         """While nothing plays, split songs that are already in the scenario cache but have no layers yet
         (one at a time, lowest priority; stops as soon as a song starts)."""
         now = time.monotonic()
-        if now - getattr(self, "_backfill_last", 0.0) < 30 or not self._layers_wanted() or self.layer_job is not None:
+        job = self.layer_job
+        if job is not None:
+            if job.kind == "backfill" and self.last_sound is not None and now - self.last_sound < 3.0:
+                job.cancel()                        # music without song info started: leave the CPU to the lights
+            return
+        if now - getattr(self, "_backfill_last", 0.0) < 30 or not self._layers_wanted():
             return
         self._backfill_last = now
         with self.lock:
@@ -840,6 +868,9 @@ class Engine:
             if p.stem == "index" or p.stem in failed:
                 continue
             try:
+                done = (p.stat().st_mtime_ns, self._parts_version() if self._parts_wanted() else None)
+                if self._backfill_done.get(p.stem) == done:
+                    continue                        # checked before and unchanged: do not parse it again
                 d = json.loads(p.read_text())
             except Exception:
                 continue
@@ -851,6 +882,7 @@ class Engine:
                     threading.Thread(target=self._backfill_parts, args=(d, p.stem), name="droplight-parts",
                                      daemon=True).start()
                     return
+                self._backfill_done[p.stem] = done
                 continue
             d.setdefault("id", p.stem)
             threading.Thread(target=self._backfill_one, args=(d, p.stem), name="droplight-layers-backfill",
@@ -893,7 +925,8 @@ class Engine:
             log.info("layers backfill: %s failed: %s", d.get("name") or sid, e)
             self._layer_done(d.get("name") or sid, "backfill", None, "error: " + str(e)[:120])
         finally:
-            self.layer_job = None
+            self.layer_job = job = None
+            release_memory()
             self._layer_run_lock.release()
 
     def _layer_done(self, name, kind, job, result):
@@ -947,6 +980,7 @@ class Engine:
                             "model": self._parts_version() if self._parts_wanted() else None,
                             "last": self.parts_last},
             "labels": self._label_count(),
+            "timing": self.timing.summary(),
         }
 
     DEV_LABELS = ("verse", "chorus", "buildup", "drop", "calm", "undo")
@@ -1083,7 +1117,8 @@ class Engine:
                 log.warning("layers for %r failed: %s", d.get("name"), e)
                 self._layer_done(d.get("name"), "live", None, "error: " + str(e)[:120])
             finally:
-                self.layer_job = None
+                self.layer_job = job = None
+                release_memory()
                 self._drop_audio(d)
                 if td is not None:
                     td.cleanup()
@@ -1094,6 +1129,10 @@ class Engine:
 
     def apply_config(self, new: dict) -> list[str]:
         """Validate and apply a complete config without restarting the process. Returns errors (empty = ok)."""
+        with self._config_lock:                 # the API runs this in worker threads: one at a time
+            return self._apply_config(new)
+
+    def _apply_config(self, new):
         if not isinstance(new, dict):
             return ["config must be a JSON object"]
         merged = cfgmod.merge_defaults(new)
