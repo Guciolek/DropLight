@@ -354,6 +354,8 @@ def save(cfg: dict, path: str | os.PathLike | None = None) -> None:
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
+        f.flush()
+        os.fsync(f.fileno())            # a power cut must not leave an empty config
     try:
         os.chmod(tmp, 0o600)
     except OSError:

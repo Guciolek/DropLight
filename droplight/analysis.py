@@ -42,6 +42,9 @@ class Analyzer:
         self.bands = {"kick": (f >= 35) & (f < 130), "high": (f >= 4000) & (f < 12000),
                       "hihat": (f >= 6000) & (f < 16000), "mid": (f >= 300) & (f < 3000),
                       "full": (f >= 30) & (f < 11000)}
+        # each band is a contiguous range: slices give the same numbers as the masks without copying
+        self.bands = {k: slice(int(np.flatnonzero(m)[0]), int(np.flatnonzero(m)[-1]) + 1)
+                      for k, m in self.bands.items() if m.any()}
         self.ke = (0.0, 0.0)                  # log energy of bass and of everything (for scenario matching)
         self.hann = np.hanning(WIN).astype(np.float32)
         self.t = 0.0
@@ -65,6 +68,7 @@ class Analyzer:
         self.e_bar_prev = 0.0                 # mean energy of the previous bar
         self.pause_t = None
         self.pause_from = None
+        self.pause_over = False               # the last "pause" was plain silence: wait for sound before a new one
         self.silence_since = None
         self.kicks_in_bar = 0                 # kick-band hits per bar (snare/kick rolls)
         self.last_kick_t = 0.0
@@ -83,7 +87,7 @@ class Analyzer:
         ev = []
         self.t += self.hop / self.sr
         self.level = float(np.abs(block).max()) if len(block) else 0.0
-        self.window = np.roll(self.window, -self.hop)
+        self.window[:-self.hop] = self.window[self.hop:]
         self.window[-self.hop:] = block
         S = np.abs(np.fft.rfft(self.window * self.hann)) ** 2
         e = float(np.log1p(S.sum()))
@@ -117,11 +121,12 @@ class Analyzer:
         quiet = bool(self.e_bar_prev) and self.e_fast < self.e_bar_prev - 1.6
         if not quiet:
             self.silence_since = None
+            self.pause_over = False
         elif self.silence_since is None:
             self.silence_since = self.t
         after_buildup = self.part in (BUILDUP, GROOVE) or (
             self.part == CALM and self.roll_hist and max(list(self.roll_hist)[-2:]) >= 4)
-        if after_buildup and quiet and self.t - self.silence_since >= 0.5 and self.t > 5:
+        if after_buildup and quiet and not self.pause_over and self.t - self.silence_since >= 0.5 and self.t > 5:
             self.pause_from = self.part
             self.part, self.pause_t = PAUSE, self.t
             self.candidate, self.candidate_n = None, 0
@@ -132,7 +137,7 @@ class Analyzer:
                 self.part, self.bars_in_part = DROP, 0
                 ev.append({"type": "part", "t": self.t, "from": PAUSE, "to": DROP, "bar": self.bar_no})
             elif self.t - self.pause_t > 8:       # too long - it was not a pause before a drop
-                self.part = CALM
+                self.part, self.pause_over = CALM, True
                 ev.append({"type": "part", "t": self.t, "from": PAUSE, "to": CALM, "bar": self.bar_no})
         # beat (aubio, causal)
         if self.tempo(np.ascontiguousarray(block, dtype=np.float32))[0]:
