@@ -9,6 +9,7 @@ through its JSON API (``/json/state``) while the show runs and restore the previ
 """
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import socket
@@ -44,34 +45,75 @@ def ddp_packets(rgb_bytes: bytes, seq: int, offset_leds: int = 0, max_leds: int 
     return out
 
 
+class HostAddr:
+    """UDP address of a host for the light thread. A host name is looked up in a background thread (a slow DNS or
+    mDNS answer would freeze the lights) and refreshed every 60 s; the last known address stays in use meanwhile."""
+    REFRESH_S = 60.0
+
+    def __init__(self, host, port):
+        self.host, self.port = host, int(port)
+        self._addr = None
+        self._next = 0.0
+        self._busy = False
+        self.error = None
+        try:
+            ipaddress.IPv4Address(host)
+            self._addr, self._next = (host, self.port), float("inf")
+        except ValueError:
+            pass
+
+    def get(self):
+        """(ip, port), or None while the name is not known yet. Never blocks."""
+        if time.monotonic() >= self._next and not self._busy:
+            self._busy = True
+            threading.Thread(target=self._resolve, name="droplight-dns", daemon=True).start()
+        return self._addr
+
+    def _resolve(self):
+        try:
+            info = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_DGRAM)
+            self._addr, self.error = info[0][4], None
+        except OSError as e:
+            if self.error is None:
+                log.warning("cannot resolve %s: %s", self.host, e)
+            self.error = str(e)
+        finally:
+            self._next = time.monotonic() + (self.REFRESH_S if self.error is None else 5.0)
+            self._busy = False
+
+
+def udp_socket():
+    """Non-blocking: when the network cannot take a packet right now, that frame is dropped."""
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    s.setblocking(False)
+    return s
+
+
 class DDPOutput:
     def __init__(self, name, host, port=DDP_PORT, leds=0, start=0, first=0, wled_json=True):
         self.name, self.host, self.port = name, host, int(port)
         self.leds, self.start, self.first = int(leds), int(start), int(first)   # first = global LED index
         self.wled_json = bool(wled_json)
-        self._addr = None
-        self._addr_t = 0.0
-        self._err_t = 0.0
+        self._addr = HostAddr(host, port) if host else None
+        self._err_t = -1e9
         self.saved_state = None
 
     @property
     def enabled(self):
         return bool(self.host)
 
-    def addr(self):
-        if self._addr is None or time.monotonic() - self._addr_t > 60:
-            info = socket.getaddrinfo(self.host, self.port, socket.AF_INET, socket.SOCK_DGRAM)
-            self._addr, self._addr_t = info[0][4], time.monotonic()
-        return self._addr
-
     def send(self, sock, frame: np.ndarray, seq: int):
         if not self.enabled:
             return
         part = frame[self.first:self.first + self.leds]
         try:
-            a = self.addr()
+            a = self._addr.get()
+            if a is None:
+                return
             for pkt in ddp_packets(np.ascontiguousarray(part, dtype=np.uint8).tobytes(), seq, self.start):
                 sock.sendto(pkt, a)
+        except BlockingIOError:
+            pass
         except OSError as e:
             if time.monotonic() - self._err_t > 30:
                 self._err_t = time.monotonic()
@@ -116,7 +158,7 @@ class OutputManager:
                                           o.get("start", 0), first, o.get("wled_json", True)))
             first += int(o["leds"])
         self.n = first
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self.sock = udp_socket()
         self.seq = 0
         self._lock = threading.Lock()
 

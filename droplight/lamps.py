@@ -20,14 +20,13 @@ from __future__ import annotations
 import json
 import logging
 import math
-import socket
 import threading
 import time
 import urllib.request
 
 import numpy as np
 
-from .outputs import DDP_PORT, DDPOutput
+from .outputs import DDP_PORT, DDPOutput, HostAddr, udp_socket
 
 log = logging.getLogger("droplight.lamps")
 
@@ -289,7 +288,8 @@ class LampManager:
                     key = (host, port)
                     self.udp_groups.setdefault(key, []).append(i)
                     self._udp_fps[key] = max(self._udp_fps.get(key, 0), float(fps or 25))
-        self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        self._udp_addr = {key: HostAddr(*key) for key in self.udp_groups}
+        self.sock = udp_socket()
         self.seq = 0
         self._err_t = 0.0
         self.last = [(0, 0, 0)] * len(self.cfg)
@@ -315,7 +315,11 @@ class LampManager:
             self._udp_t[key] = now
             data = bytes(b for i in idx for b in cols[i])
             try:
-                self.sock.sendto(data, key)
+                addr = self._udp_addr[key].get()
+                if addr is not None:
+                    self.sock.sendto(data, addr)
+            except BlockingIOError:
+                pass
             except OSError as e:
                 if now - self._err_t > 30:
                     self._err_t = now
