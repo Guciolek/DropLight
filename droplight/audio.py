@@ -10,6 +10,7 @@ import re
 import shutil
 import subprocess
 import threading
+import time
 
 import numpy as np
 
@@ -57,7 +58,10 @@ class _Resampler:
 
 class AudioInput:
     """Runs a capture thread and calls ``callback(block)`` for every HOP-sample block.
-    Reconnects automatically (every 3 s) when the device disappears."""
+    Reconnects automatically (every 3 s) when the device disappears; :meth:`check` (called every few seconds)
+    restarts a reader that hangs without an error."""
+    STALL_S = 5.0              # no data for this long = the reader hangs
+    BUFFER_S = 0.5             # ALSA buffer asked for (the driver may give less): survives a busy CPU, adds no delay
 
     def __init__(self, callback, device="default", backend="sounddevice", samplerate=SR, gain=1.0):
         self.callback = callback
@@ -69,6 +73,9 @@ class AudioInput:
         self._thread = None
         self.error = None
         self.running_backend = None
+        self.last_data = None              # monotonic time of the last samples
+        self._stall_logged = False
+        self._cb_error_t = None
 
     def start(self):
         self._stop.clear()
@@ -90,7 +97,39 @@ class AudioInput:
         for b in rs.push(data * self.gain if self.gain != 1.0 else data):
             if self._stop.is_set():
                 return
-            self.callback(b)
+            try:
+                self.callback(b)
+            except Exception:                 # a bug in the analysis must not close the audio input
+                now = time.monotonic()
+                if self._cb_error_t is None or now - self._cb_error_t > 30:
+                    self._cb_error_t = now
+                    log.exception("processing audio failed")
+
+    def _got_data(self):
+        self.last_data = time.monotonic()
+        self._stall_logged = False
+
+    def check(self, now=None):
+        """Watchdog: restart a hanging ``arecord`` or a dead capture thread. Returns True when it had to act."""
+        now = time.monotonic() if now is None else now
+        if self._stop.is_set() or self._thread is None:
+            return False
+        if not self._thread.is_alive():
+            log.warning("audio thread died, starting it again")
+            self.start()
+            return True
+        p = getattr(self, "_proc", None)
+        if self.running_backend is None or self.last_data is None or now - self.last_data < self.STALL_S:
+            return False
+        if not self._stall_logged:
+            self._stall_logged = True
+            log.warning("no audio data for %.0f s (%s)%s", now - self.last_data, self.running_backend,
+                        ", restarting the reader" if p is not None else "")
+        if p is None:
+            return False                      # PortAudio cannot be aborted safely from another thread
+        self.last_data = now
+        p.kill()                              # the capture thread sees the end of the stream and reconnects
+        return True
 
     def _run(self):
         while not self._stop.is_set():
@@ -124,10 +163,11 @@ class AudioInput:
         rs = _Resampler(rate)
         bs = max(64, int(round(HOP * rate / SR)))
         with sd.InputStream(device=dev, channels=1, samplerate=rate, blocksize=bs, dtype="float32") as st:
-            self.running_backend, self.error = "sounddevice", None
+            self.running_backend, self.error, self.last_data = "sounddevice", None, time.monotonic()
             log.info("audio: sounddevice %s @ %d Hz", dev or "default", rate)
             while not self._stop.is_set():
                 data, _overflow = st.read(bs)
+                self._got_data()
                 self._emit(rs, data[:, 0])
 
     def _run_arecord(self):
@@ -136,18 +176,22 @@ class AudioInput:
         rs = _Resampler(rate)
         bs = max(64, int(round(HOP * rate / SR)))
         p = subprocess.Popen(["arecord", "-q", "-D", dev, "-f", "S16_LE", "-c", "1", "-r", str(rate), "-t", "raw",
-                              "--buffer-size", "4096", "--period-size", str(bs)], stdout=subprocess.PIPE)
+                              "--buffer-size", str(max(4096, int(rate * self.BUFFER_S))),
+                              "--period-size", str(bs)], stdout=subprocess.PIPE)
         self._proc = p
-        self.running_backend, self.error = "arecord", None
+        self.running_backend, self.error, self.last_data = "arecord", None, time.monotonic()
         log.info("audio: arecord %s @ %d Hz", dev, rate)
         try:
             while not self._stop.is_set():
                 b = p.stdout.read(bs * 2)
                 if len(b) < bs * 2:
                     raise RuntimeError(f"arecord stopped (exit {p.poll()})")
+                self._got_data()
                 self._emit(rs, np.frombuffer(b, dtype=np.int16).astype(np.float32) / 32768.0)
         finally:
             p.kill()
+            p.wait()                          # no zombie processes after reconnects
+            p.stdout.close()
             self._proc = None
 
 
