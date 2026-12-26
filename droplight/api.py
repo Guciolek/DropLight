@@ -110,6 +110,13 @@ async def mark(request):
     return web.json_response(await _blocking(_engine(request).mark, note))
 
 
+async def model_update(request):
+    e = _engine(request)
+    if not e.update_model():
+        return _err("your own model file is set in model_path", 409)
+    return web.json_response({"ok": True, "model": e.model_store.status()})
+
+
 async def learning_export(request):
     only_new = request.query.get("all") not in ("1", "true")
     data, info = await _blocking(_engine(request).share_package, only_new)
@@ -288,6 +295,7 @@ def create_app(engine, web_dir: Path | None = None) -> web.Application:
     r.add_get("/api/dev", dev_state)
     r.add_post("/api/dev/label", dev_label)
     r.add_get("/api/learning/export", learning_export)
+    r.add_post("/api/model/update", model_update)
     r.add_get("/api/config", get_config)
     r.add_put("/api/config", put_config)
     r.add_get("/api/effects", effects)

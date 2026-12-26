@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
+- New AI model for live listening: six small networks voting together. In our test on 29 recordings that were not used for training it gets 93 % of the drop beats right (0.2.3: 88 %) and 70 % of the other beats (0.2.3: 66 %). All recordings come from one room, so results elsewhere may differ.
+- The AI model is ready right after the install, nothing to download or copy. The installer checks it, and if the file is missing or damaged DropLight downloads it by itself (verified with SHA-256); until then the lights follow the beat.
+- Panel → Settings → "AI model": shows whether the model works, with a "Download / update model" button. A new model is used without a restart. API: `model` in `GET /api/state`, `POST /api/model/update`; command line: `droplight --check-model`.
+- README: the quick start is now four simple steps; the installer ends with the panel address and what to do next.
 - Smoother lights while a song is downloaded, analysed or split into layers: background Python work no longer holds up the light and audio threads, no long garbage-collection pauses, memory is given back after every layer split.
 - A stall no longer ends in a burst of late frames; host names are resolved in the background, a busy network drops a frame instead of blocking.
 - A player that reports "playing" without a title (or a repeated "idle") no longer cancels the layer backfill, which then downloaded the same song again every 30 s. The backfill stops when sound starts.

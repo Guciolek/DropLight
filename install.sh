@@ -148,6 +148,13 @@ install_venv() {
     "$venv/bin/python" -m droplight --version
 }
 
+check_model() {
+    # The AI model comes with the program; this checks it and downloads it when the file is missing or damaged.
+    # $@ = how to run python (the service user, so that a downloaded model lands in its folder)
+    "$@" -m droplight --check-model 2>/dev/null \
+        || warn "no working AI model yet: DropLight starts anyway, follows the beat and keeps trying to download it"
+}
+
 primary_ip() {
     local ip=""
     if command -v ip >/dev/null; then
@@ -163,6 +170,7 @@ primary_ip() {
 if [ -n "$VENV_ONLY" ]; then
     check_python
     install_venv "$VENV_ONLY"
+    check_model "$VENV_ONLY/bin/python"
     say "Done. Run: $VENV_ONLY/bin/python -m droplight --config ./config.json --port $PORT"
     exit 0
 fi
@@ -222,6 +230,9 @@ else
 fi
 chown "$APP:$APP" "$CONF_FILE"
 
+say "Checking the AI model"
+(cd "$DATA_DIR" && check_model runuser -u "$APP" -- env HOME="$DATA_DIR" "$PREFIX/bin/python")
+
 say "Writing $UNIT"
 cat > "$UNIT" <<EOF
 [Unit]
@@ -278,7 +289,12 @@ cat <<EOF
 
   DropLight is installed.
 
-  Panel:    http://$(primary_ip):$PORT/
+  Open this address in a browser (phone or computer in the same network):
+
+      http://$(primary_ip):$PORT/
+
+  Then: Settings -> enter the address of your WLED and the number of LEDs -> Save -> Live -> big button.
+
   Config:   $CONF_FILE  (easier: use the Settings tab in the panel)
   Logs:     journalctl -u droplight -f
   Update:   run this installer again

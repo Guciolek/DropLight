@@ -24,6 +24,7 @@ Errors are returned as `{"ok": false, "errors": ["..."]}` with HTTP 400 (bad inp
 | POST | `/api/off` | – | state (show off) |
 | GET | `/api/learning/export` | `?all=1` (optional: everything, not only new files) | anonymous ZIP of the learning files for sharing (see [Sharing learning data](#sharing-learning-data)); 404 when nothing new; header `X-DropLight-Package` = JSON summary |
 | POST | `/api/mark` | `{"note": "..."}` (optional) | snapshot saved to `marks.jsonl` next to the learning folder ("something looks wrong right now": song, position, scripted vs heard part, sync, last 90 s of part changes) |
+| POST | `/api/model/update` | – | checks the latest GitHub release for a newer AI model in the background: `{"ok": true, "model": {...}}`, progress in `/api/state`; 409 when `model_path` is set |
 | POST | `/api/brightness` | `{"value": 0..255}` | state |
 | GET | `/api/dev` | – | only with `dev.enabled`: layer split status, parts model, label count and `timing` = `{"fps", "stalls", "frame_gap_ms", "render_ms", "audio_ms"}` (p50 / p99 / max of the last minute; a stall is a frame gap over 250 ms) |
 
@@ -50,7 +51,14 @@ Errors are returned as `{"ok": false, "errors": ["..."]}` with HTTP 400 (bad inp
     "identified_by": "home_assistant"   // home_assistant | api | spotify | recognition | null
   },
   "sources": {"spotify": false, "recognition": false, "listening": false},
-  "version": "0.1.0"
+  "model": {
+    "status": "loaded",           // loaded | downloading | fallback (chosen file damaged or no model)
+    "source": "bundled",          // bundled | downloaded | custom | null (no model: beat rules only)
+    "version": "2026.12.23", "progress": null,     // 0..1 while downloading
+    "error": null,                // offline | server | checksum | invalid | too_new | disk
+    "result": null                // updated | up_to_date
+  },
+  "version": "0.3.0"
 }
 ```
 
@@ -102,7 +110,8 @@ Changes from `PUT /api/config` apply at once, without a restart. Config example:
   config order. Optional `"slow": true|false` (default true for blebox / udp_rgb): flashes hold full brightness for
   1/3 beat, for lamps that react slowly.
 - `learning` — record features of songs played with a synced scenario (see [Learning files](#learning-files)).
-- `model_path` — AI model file (`model_live.npz`); empty = the built-in model.
+- `model_path` — your own AI model file (`model_live.npz`); empty = the model that comes with DropLight or a newer one
+  downloaded with `POST /api/model/update`.
 
 ## Effects and layout
 

@@ -37,7 +37,7 @@ include-package-data = true
 include = ["droplight*"]
 
 [tool.setuptools.package-data]
-droplight = ["data/*.npz", "data/*.pt", "web/*", "web/**/*"]
+droplight = ["data/*.npz", "data/*.json", "data/*.pt", "web/*", "web/**/*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "droplight.__version__"}

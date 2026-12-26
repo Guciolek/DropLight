@@ -21,6 +21,7 @@ import base64
 from collections import deque
 import copy
 import inspect
+import itertools
 import json
 import logging
 import os
@@ -39,6 +40,7 @@ from .hybrid import Hybrid
 from .lamps import LampManager, to_hex
 from .layers import VERSION as LAYERS_VERSION
 from .learning import Collector
+from .model_store import RETRY_S, ModelError, ModelStore
 from .outputs import OutputManager
 from .runtime import FrameClock, Timing, freeze_once, release_memory
 from .analysis import SR
@@ -76,8 +78,10 @@ class Engine:
         self.scen_used = False
         self.events = deque(maxlen=200)       # recent part changes (for marks from the phone)
         self.model = None
+        self.use_model = use_model
+        self.model_store = ModelStore()
         if use_model:
-            self.model = self._load_model(model_path or self.cfg.get("model_path") or None)
+            self.model = self.model_store.load(model_path or self.cfg.get("model_path"))
         self.outputs = OutputManager(self.cfg["outputs"])
         self.lamps = LampManager(self.cfg["lamps"])
         self.last_lamps = [(0, 0, 0)] * len(self.lamps)
@@ -122,17 +126,34 @@ class Engine:
         self._stop = threading.Event()
         self._threads = []
 
-    @staticmethod
-    def _load_model(path):
-        from .model_ai import DEFAULT_MODEL, ModelAI
-        for p in ([os.path.expanduser(str(path))] if path else []) + [DEFAULT_MODEL]:
-            try:
-                m = ModelAI(p)
-                log.info("AI model %s (GRU %d)", p, m.H)
-                return m
-            except Exception as e:      # without the model the heuristics still work
-                log.warning("AI model %s unavailable: %s", p, e)
-        return None
+    def _use_model(self, m):
+        """Put a freshly loaded model into the audio path (also while the show plays)."""
+        with self.lock:
+            m.mel_listeners.append(self._mel_frame)
+            self.model = m
+
+    def update_model(self) -> bool:
+        """Panel button: check GitHub for a newer model in the background. False = your own model file is in use."""
+        if self.cfg.get("model_path"):
+            return False
+        threading.Thread(target=self._download_model, name="droplight-model", daemon=True).start()
+        return True
+
+    def _download_model(self) -> bool:
+        try:
+            if self.model_store.download():
+                m = self.model_store.load(self.cfg.get("model_path"))
+                if m is not None:
+                    self._use_model(m)
+        except ModelError:                      # logged and kept in the status for the panel
+            pass
+        return self.model is not None
+
+    def _model_loop(self):
+        """No working model at all: fetch one without asking, again and again until it works (offline start)."""
+        for wait in itertools.chain((0,), RETRY_S, itertools.repeat(RETRY_S[-1])):
+            if self._stop.wait(wait) or self.model is not None or self._download_model():
+                return
 
     def _mel_frame(self, mel):
         """Every log-mel frame of the live model (22 050 Hz, hop 512) -> learning collector."""
@@ -148,6 +169,8 @@ class Engine:
         if housekeeping:
             self._spawn(self._housekeeping_loop, "droplight-house")
             self._spawn(self._spotify_loop, "droplight-spotify")
+            if self.use_model and self.model is None:
+                self._spawn(self._model_loop, "droplight-model")
 
     def _spawn(self, fn, name):
         th = threading.Thread(target=fn, name=name, daemon=True)
@@ -564,6 +587,7 @@ class Engine:
                 "n_leds": self.geo.n,
                 "lamps": len(self.cfg["lamps"]),
                 "learning": learning,
+                "model": self.model_store.status(),
                 "version": __version__,
                 "brightness": int(self.cfg["show"]["brightness"]),
             }
@@ -1173,12 +1197,10 @@ class Engine:
         if s["enabled"] != old["show"]["enabled"]:
             threading.Thread(target=self._power_on_all if s["enabled"] else self._restore_all,
                              daemon=True).start()
-        if merged.get("model_path") != old.get("model_path") and self.model is not None:
-            m = self._load_model(merged.get("model_path") or None)
+        if merged.get("model_path") != old.get("model_path") and self.use_model:
+            m = self.model_store.load(merged.get("model_path"))
             if m is not None:
-                with self.lock:
-                    m.mel_listeners.append(self._mel_frame)
-                    self.model = m
+                self._use_model(m)
         if restart_audio and self.audio is not None:
             self.audio.stop()
             self._start_audio()

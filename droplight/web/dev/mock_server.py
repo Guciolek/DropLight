@@ -72,6 +72,8 @@ PALETTES = ["sunset", "ocean", "neon", "fire"]
 PARTS = ["calm", "buildup", "drop", "groove", "pause"]
 STATUSES = ["idle", "searching", "downloading", "analyzing", "ready", "ready", "ready", "not_found"]
 T0 = time.time()
+MODEL = {"status": "loaded", "source": "bundled", "version": "2026.12.23", "progress": None, "error": None,
+         "result": None}
 PREVIEW = {"effect": None, "until": 0.0}
 
 
@@ -157,6 +159,7 @@ def state() -> dict:
                  "identified_by": "home_assistant"},
         "sources": {"spotify": SPOTIFY["connected"], "recognition": CONFIG.get("recognition", {}).get("enabled", False),
                     "listening": False},
+        "model": MODEL,
         "version": VERSION,
     }
 
@@ -298,6 +301,9 @@ class Handler(BaseHTTPRequestHandler):
                 PREVIEW["effect"] = body.get("effect")
                 PREVIEW["until"] = time.time() + float(body.get("seconds") or 10)
                 return self._json({"ok": True})
+            if path == "/api/model/update":
+                MODEL["result"] = "up_to_date"
+                return self._json({"ok": True, "model": MODEL})
             if path == "/api/test_layout":
                 return self._json({"ok": True})
             if path == "/api/brightness":

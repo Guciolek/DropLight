@@ -75,6 +75,7 @@
       <div class="card">
         <div class="label" data-i18n="live.level"></div>
         <div class="meter"><div id="st-level" class="meter-fill"></div></div>
+        <div class="chips"><span id="live-model" class="chip"></span></div>
       </div>
 
       <div class="card">
@@ -93,6 +94,15 @@
           <input type="range" id="brightness" min="0" max="255" step="1">
           <span id="brightness-val" class="mono">–</span>
         </div>
+      </div>
+
+      <div class="card" id="model-card">
+        <h2 data-i18n="model.title"></h2>
+        <div class="chips"><span id="model-chip" class="chip"></span></div>
+        <div id="model-text" class="small"></div>
+        <div id="model-bar-wrap" class="bar hidden"><div id="model-bar" class="bar-fill conf"></div></div>
+        <div class="share-row"><button id="model-update" class="btn" data-i18n="model.update"></button></div>
+        <div id="model-result" class="muted small"></div>
       </div>
 
       <div class="card">

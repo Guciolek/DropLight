@@ -216,10 +216,43 @@ async function downloadShare() {
   } catch (e) { toast(t("err.request") + ": " + e.message, true); }
 }
 
+// ---------- AI model ----------
+function renderModel(s) {
+  const m = s.model;
+  $("#model-card").classList.toggle("hidden", !m);
+  $("#live-model").hidden = !m;
+  if (!m) return;
+  const busy = m.status === "downloading";
+  const cls = "chip " + (busy ? "chip-busy" : m.status === "loaded" ? "chip-good" : "chip-warn");
+  const label = t("model.status." + m.status);
+  $("#live-model").className = $("#model-chip").className = cls;
+  $("#model-chip").textContent = label;
+  $("#live-model").textContent = t("model.title") + ": " + label;
+  const src = m.source || "none";
+  $("#model-text").textContent = t("model.source." + src, { v: m.version || "–" });
+  $("#model-bar-wrap").classList.toggle("hidden", !busy);
+  $("#model-bar").style.width = Math.round((m.progress || 0) * 100) + "%";
+  const btn = $("#model-update");
+  btn.disabled = busy || src === "custom";
+  btn.textContent = t(src === "none" ? "model.download" : "model.update");
+  const r = $("#model-result");
+  r.className = "small " + (m.error ? "warn-text" : "muted");
+  r.textContent = m.error ? t("model.error." + m.error) : m.result ? t("model.result." + m.result) : "";
+}
+
+async function updateModel() {
+  $("#model-update").disabled = true;
+  try {
+    const r = await api("model/update", "POST");
+    if (r && r.errors) toast(r.errors.join("; "), true);
+  } catch (e) { toast(t("err.request") + ": " + e.message, true); }
+}
+
 function renderState() {
   const s = state;
   if (!s) return;
   renderShare(s);
+  renderModel(s);
   const pw = $("#power");
   pw.classList.toggle("on", !!s.enabled);
   pw.classList.toggle("off", !s.enabled);
@@ -845,6 +878,7 @@ function initFooter() {
   $("#sup-buycoffee").href = BUYCOFFEE_URL;
   $("#share-send").href = GITHUB_URL + "/issues/new?template=learning-data.yml";
   $("#share-download").addEventListener("click", downloadShare);
+  $("#model-update").addEventListener("click", updateModel);
   $("#sup-bmac").href = BMAC_URL;
   $("#sup-ghs").href = SPONSORS_URL;
 }

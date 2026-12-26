@@ -26,8 +26,9 @@ club music guesses the song parts and drops.
 
 - **Song scenarios** — whole-track analysis (beats, bars, calm / build-up / pause / drop / groove), cached as a
   few kB of numbers per song and lined up with the live input.
-- **Live fallback** — beat and bar tracking plus a small AI model (GRU) that spots drops in songs it has never
-  seen.
+- **Live fallback** — beat and bar tracking plus a small AI model (six small networks voting together) that
+  spots drops in songs it has never seen: about 93 % of drop beats and 70 % of the other beats right in our test
+  (29 recordings from one room; other rooms may differ).
 - **33 effects** for drops, calm parts and build-ups, picked to match the sound (bass, hi-hats or vocals) and
   changed every few bars. Any of them can be switched off. Full list: [docs/effects.md](docs/effects.md).
 - **Any layout** — a straight strip, a frame around a TV, or several pieces / lamps on one or more WLED
@@ -90,21 +91,44 @@ Spotify / recognition setup: [docs/sources.md](docs/sources.md).
 
 ## Quick start
 
-### Installer (Debian, Ubuntu, Raspberry Pi OS)
+You need a computer with Debian, Ubuntu or Raspberry Pi OS (a Raspberry Pi 4/5 is enough), in the same network as
+your WLED lights, and a sound input, for example a USB microphone.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Guciolek/DropLight/main/install.sh | sudo bash
-```
+1. **Open a terminal** on that computer, paste this line and press Enter. It takes a few minutes:
 
-or, from a copy of this repository: `sudo ./install.sh`. The installer adds the system packages, puts DropLight
-in `/opt/droplight`, creates the `droplight` service user (member of the `audio` group), the config file
-`/etc/droplight/config.json` and the `droplight` systemd service, starts it and prints the panel address,
-for example `http://192.168.1.50:8793/`.
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/Guciolek/DropLight/main/install.sh | sudo bash
+   ```
 
-- Run it again to update; your configuration is kept.
+2. **Open the address it shows at the end** in a browser on your phone or computer, for example
+   `http://192.168.1.50:8793/`.
+3. **In Settings**, enter the address of your WLED and the number of LEDs, choose the sound input and press **Save
+   settings**.
+4. **On the Live tab, press the big button** and play some music.
+
+That is all: the AI model is already included, there is nothing to download or copy. To update DropLight later, paste
+the same line again; your settings stay.
+
+**Proxmox:** create a Debian or Ubuntu container, open its console and run `apt update && apt install -y curl`, then the
+line from step 1 without the word `sudo`. The container also needs access to the sound input of the host
+(`/dev/snd`).
+
+### AI model
+
+**Settings → AI model** shows whether the model works. The **Download / update model** button checks GitHub for a newer
+one, verifies the file (SHA-256) and switches to it without a restart; a damaged file is rejected and the current model
+stays. If no model works at all, the lights still follow the beat and DropLight tries to download the model by itself.
+
+### Installer details
+
+The installer adds the system packages, puts DropLight in `/opt/droplight`, creates the `droplight` service user
+(member of the `audio` group), the config file `/etc/droplight/config.json` and the `droplight` systemd service. From a
+copy of this repository: `sudo ./install.sh`.
+
 - Options: `--port N`, `--recognition` (recognition-by-sound extras), `--layers` (song layers + verse model, see
   below), `--no-scenario`, `--no-start`,
-  `--source <path or git URL>`. Help: `bash install.sh --help`.
+  `--source <path or git URL>`. Help: `bash install.sh --help`. With the one-line install, put them at the end:
+  `... | sudo bash -s -- --recognition`.
 - Remove: `sudo bash install.sh --uninstall` (add `--purge` to also delete the config and the song cache).
 - Logs: `journalctl -u droplight -f`.
 
@@ -113,12 +137,12 @@ Requires Python 3.11+: Debian 12, Ubuntu 24.04, Raspberry Pi OS Bookworm or newe
 ### Docker
 
 ```bash
-git clone https://github.com/Guciolek/DropLight && cd DropLight
-docker compose up -d
+git clone https://github.com/Guciolek/DropLight && cd DropLight && docker compose up -d
 ```
 
 The compose file uses host networking (the easiest way to reach WLED), passes `/dev/snd` for the audio input
-and keeps the config and song cache in `./config`. Then open `http://<machine-ip>:8793/`.
+and keeps the config and song cache in `./config`. The AI model is in the image. Then open
+`http://<machine-ip>:8793/`.
 
 ### Python (for development)
 

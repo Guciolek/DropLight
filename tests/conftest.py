@@ -6,6 +6,13 @@ import pytest
 SR = 44100
 
 
+@pytest.fixture(autouse=True)
+def _model_dir(tmp_path, monkeypatch):
+    """Never use a model downloaded on the developer's machine, never reach GitHub."""
+    monkeypatch.setenv("DROPLIGHT_MODEL_DIR", str(tmp_path / "models"))
+    monkeypatch.setenv("DROPLIGHT_MODEL_URL", "http://127.0.0.1:9")
+
+
 def synthetic_track(seconds=120.0, bpm=128.0, seed=0):
     """A small EDM-like track: calm intro, buildup with a snare roll, short silence, drop, calm outro."""
     rng = np.random.default_rng(seed)

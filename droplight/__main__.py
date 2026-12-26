@@ -35,9 +35,14 @@ def main(argv=None):
     ap.add_argument("--host", default="0.0.0.0", help="listen address")
     ap.add_argument("--no-audio", action="store_true", help="do not open the audio input")
     ap.add_argument("--log-level", default="INFO")
+    ap.add_argument("--check-model", action="store_true",
+                    help="check the AI model, download it when it is missing or damaged, and exit")
     ap.add_argument("--version", action="version", version=f"droplight {__version__}")
     args = ap.parse_args(argv)
 
+    if args.check_model:
+        from .model_store import check
+        raise SystemExit(check())
     _setup_logging(args.log_level)
     log = logging.getLogger("droplight")
     path = os.path.expanduser(args.config)

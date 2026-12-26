@@ -26,8 +26,9 @@ klubowej rozpoznaje części utworu i dropy.
 
 - **Scenariusze utworów** — analiza całego utworu (bity, takty, spokojnie / rozkręcanie / pauza / drop / rytm),
   zapisywana jako kilka kB liczb na utwór i dopasowywana do dźwięku na żywo.
-- **Tryb na żywo** — śledzenie bitów i taktów oraz mały model AI (GRU), który wyczuwa dropy także w utworach,
-  których nigdy nie słyszał.
+- **Tryb na żywo** — śledzenie bitów i taktów oraz mały model AI (sześć małych sieci, które głosują razem),
+  który wyczuwa dropy także w utworach, których nigdy nie słyszał: w naszym teście trafił ok. 93 % bitów dropu
+  i 70 % pozostałych (29 nagrań z jednego pokoju; w innych może być inaczej).
 - **33 efekty** na dropy, spokojne fragmenty i rozkręcanie, dobierane do brzmienia (bas, talerze albo wokal)
   i zmieniane co kilka taktów. Każdy można wyłączyć. Pełna lista: [docs/effects.md](docs/effects.md).
 - **Dowolny układ diod** — prosta taśma, ramka wokół telewizora albo kilka odcinków / lamp na jednym lub wielu
@@ -91,21 +92,44 @@ konfiguracja Spotify i rozpoznawania: [docs/sources.pl.md](docs/sources.pl.md).
 
 ## Szybki start
 
-### Skrypt instalacyjny (Debian, Ubuntu, Raspberry Pi OS)
+Potrzebujesz komputera z Debianem, Ubuntu albo Raspberry Pi OS (wystarczy Raspberry Pi 4/5) w tej samej sieci co
+światła WLED oraz wejścia dźwięku, np. mikrofonu USB.
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/Guciolek/DropLight/main/install.sh | sudo bash
-```
+1. **Otwórz terminal** na tym komputerze, wklej tę linijkę i naciśnij Enter. Instalacja trwa kilka minut:
 
-albo z kopii tego repozytorium: `sudo ./install.sh`. Skrypt instaluje potrzebne pakiety systemowe, umieszcza
-DropLight w `/opt/droplight`, zakłada użytkownika usługi `droplight` (w grupie `audio`), plik ustawień
-`/etc/droplight/config.json` i usługę systemd `droplight`, uruchamia ją i wypisuje adres panelu,
-np. `http://192.168.1.50:8793/`.
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/Guciolek/DropLight/main/install.sh | sudo bash
+   ```
 
-- Uruchom go ponownie, żeby zaktualizować; ustawienia zostają.
+2. **Otwórz adres, który pokaże się na końcu**, w przeglądarce w telefonie lub komputerze, np.
+   `http://192.168.1.50:8793/`.
+3. **W zakładce Ustawienia** wpisz adres swojego WLED i liczbę diod, wybierz wejście dźwięku i naciśnij **Zapisz
+   ustawienia**.
+4. **W zakładce Na żywo naciśnij duży przycisk** i puść muzykę.
+
+To wszystko: model AI jest już w środku, niczego nie trzeba pobierać ani kopiować. Żeby później zaktualizować DropLight,
+wklej tę samą linijkę jeszcze raz; ustawienia zostają.
+
+**Proxmox:** utwórz kontener z Debianem albo Ubuntu, otwórz jego konsolę i wpisz `apt update && apt install -y curl`,
+a potem linijkę z punktu 1 bez słowa `sudo`. Kontener musi też mieć dostęp do wejścia dźwięku hosta (`/dev/snd`).
+
+### Model AI
+
+**Ustawienia → Model AI** pokazuje, czy model działa. Przycisk **Pobierz / zaktualizuj model** sprawdza na GitHubie, czy
+jest nowszy, kontroluje pobrany plik (SHA-256) i przełącza się na niego bez restartu; uszkodzony plik jest odrzucany,
+a dotychczasowy model zostaje. Gdy żaden model nie działa, światła dalej grają w rytm, a DropLight sam próbuje pobrać
+model.
+
+### Szczegóły instalacji
+
+Skrypt instaluje potrzebne pakiety systemowe, umieszcza DropLight w `/opt/droplight`, zakłada użytkownika usługi
+`droplight` (w grupie `audio`), plik ustawień `/etc/droplight/config.json` i usługę systemd `droplight`. Z kopii tego
+repozytorium: `sudo ./install.sh`.
+
 - Opcje: `--port N`, `--recognition` (dodatki do rozpoznawania po dźwięku), `--layers` (warstwy utworu i model
   zwrotek, niżej), `--no-scenario`, `--no-start`,
-  `--source <ścieżka albo adres git>`. Pomoc: `bash install.sh --help`.
+  `--source <ścieżka albo adres git>`. Pomoc: `bash install.sh --help`. Przy instalacji jedną linijką dopisz je na
+  końcu: `... | sudo bash -s -- --recognition`.
 - Usuwanie: `sudo bash install.sh --uninstall` (z `--purge` usuwa też ustawienia i zapisane scenariusze).
 - Dziennik: `journalctl -u droplight -f`.
 
@@ -114,12 +138,12 @@ Wymaga Pythona 3.11+: Debian 12, Ubuntu 24.04, Raspberry Pi OS Bookworm lub nows
 ### Docker
 
 ```bash
-git clone https://github.com/Guciolek/DropLight && cd DropLight
-docker compose up -d
+git clone https://github.com/Guciolek/DropLight && cd DropLight && docker compose up -d
 ```
 
 Plik compose używa sieci hosta (najprostszy dostęp do WLED), przekazuje `/dev/snd` jako wejście dźwięku
-i trzyma ustawienia oraz scenariusze w `./config`. Potem otwórz `http://<adres-komputera>:8793/`.
+i trzyma ustawienia oraz scenariusze w `./config`. Model AI jest w obrazie. Potem otwórz
+`http://<adres-komputera>:8793/`.
 
 ### Python (dla programistów)
 
