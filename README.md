@@ -349,4 +349,4 @@ Built on great open-source work: [WLED](https://kno.wled.ge), [aubio](https://au
 
 ## License
 
-[MIT](LICENSE) © 2026 Krystian Gutowski
+[MIT](LICENSE) © 2026 Guciolek

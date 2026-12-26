@@ -9,7 +9,7 @@ description = "Light show for addressable LEDs (WLED) that knows the song: live 
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{name = "Krystian Gutowski"}]
+authors = [{name = "Guciolek"}]
 requires-python = ">=3.11"
 dependencies = ["numpy>=1.24", "aiohttp>=3.9", "aubio-ledfx>=0.4.12", "sounddevice>=0.4.6"]
 classifiers = [

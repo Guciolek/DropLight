@@ -350,4 +350,4 @@ i [shazamio](https://github.com/shazamio/ShazamIO).
 
 ## Licencja
 
-[MIT](LICENSE) © 2026 Krystian Gutowski
+[MIT](LICENSE) © 2026 Guciolek
