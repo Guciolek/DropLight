@@ -52,13 +52,13 @@ Errors are returned as `{"ok": false, "errors": ["..."]}` with HTTP 400 (bad inp
   },
   "sources": {"spotify": false, "recognition": false, "listening": false},
   "model": {
-    "status": "loaded",           // loaded | downloading | fallback (chosen file damaged or no model)
+    "status": "loaded",           // loaded | downloading | fallback (chosen file damaged and a lesser one in use, or no model)
     "source": "bundled",          // bundled | downloaded | custom | null (no model: beat rules only)
     "version": "2026.12.23", "progress": null,     // 0..1 while downloading
     "error": null,                // offline | server | checksum | invalid | too_new | disk
     "result": null                // updated | up_to_date
   },
-  "version": "0.3.0"
+  "version": "0.3.1"
 }
 ```
 

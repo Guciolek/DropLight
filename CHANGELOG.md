@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.3.1
+- Panel → "AI model": after a missing or damaged model file was replaced by a verified download, the card kept showing "Fallback mode" although the new model was working. It now switches to "Working" as soon as the new model is in use, without a restart (`model.status` in `GET /api/state`).
+
 ## 0.3.0
 - New AI model for live listening: six small networks voting together. In our test on 29 recordings that were not used for training it gets 93 % of the drop beats right (0.2.3: 88 %) and 70 % of the other beats (0.2.3: 66 %). All recordings come from one room, so results elsewhere may differ.
 - The AI model is ready right after the install, nothing to download or copy. The installer checks it, and if the file is missing or damaged DropLight downloads it by itself (verified with SHA-256); until then the lights follow the beat.

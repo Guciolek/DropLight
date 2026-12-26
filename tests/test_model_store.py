@@ -116,6 +116,26 @@ def test_missing_shipped_model_offline_and_online(tmp_path, release, capsys):
     assert ms.check(s) == 0 and s.source == "downloaded"
 
 
+def test_download_that_replaces_a_broken_shipped_model_counts_as_working(tmp_path, release):
+    broken = tmp_path / "pkg" / "model_live.npz"
+    broken.parent.mkdir()
+    broken.write_bytes(b"broken")
+    shutil.copyfile(DEFAULT_MODEL.with_name("model.json"), broken.with_name("model.json"))
+    shipped = ms.read_info(broken.with_name("model.json"))["version"]
+    s = store(tmp_path, release.url, bundled=broken)
+    assert s.load() is None and s.status()["status"] == "fallback"
+    release.publish(shipped)                                # the same version as the damaged file
+    assert s.download() is True and s.load() is not None
+    assert (s.source, s.version, s.status()["status"]) == ("downloaded", shipped, "loaded")
+    s = store(tmp_path, bundled=broken)                     # after a restart, offline
+    assert s.load() is not None and s.status()["status"] == "loaded"
+    assert s.load(str(tmp_path / "own.npz")) is not None    # your own file is missing: still a fallback
+    assert (s.source, s.status()["status"]) == ("downloaded", "fallback")
+    meta = json.loads((s.dir / "model.json").read_text())   # an older download is only a stand-in
+    (s.dir / "model.json").write_text(json.dumps({**meta, "version": "2000.1.1"}))
+    assert s.load() is not None and (s.version, s.status()["status"]) == ("2000.1.1", "fallback")
+
+
 def test_custom_model_and_fallback(tmp_path):
     own = tmp_path / "own.npz"
     shutil.copyfile(DEFAULT_MODEL, own)
@@ -137,14 +157,18 @@ def wait_for(fn, seconds=10):
 def test_engine_without_a_model_plays_and_fetches_it(tmp_path, release, monkeypatch):
     monkeypatch.setenv("DROPLIGHT_MODEL_URL", release.url)
     monkeypatch.setattr(ms.ModelStore.__init__, "__defaults__", (None, None, tmp_path / "no" / "model_live.npz"))
-    release.publish("2026.1.1")
+    (tmp_path / "no").mkdir()                               # the shipped file is gone, its description is still there
+    shutil.copyfile(DEFAULT_MODEL.with_name("model.json"), tmp_path / "no" / "model.json")
+    release.publish(ms.read_info(tmp_path / "no" / "model.json")["version"])
     e = Engine(base_config(), fetcher=None, seed=0)
     assert e.model is None and e.state()["model"]["source"] is None
+    assert e.state()["model"]["status"] == "fallback"
     e.feed(np.zeros(512, np.float32))                       # the beat rules work without it
     e.start(audio=False, lights=False)
     try:
         assert wait_for(lambda: e.model is not None)
         assert e.state()["model"]["source"] == "downloaded" and e._mel_frame in e.model.mel_listeners
+        assert e.state()["model"]["status"] == "loaded"     # the panel shows "Working" without a restart
         e.feed(np.zeros(512, np.float32))
     finally:
         e.stop()

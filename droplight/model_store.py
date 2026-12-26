@@ -84,7 +84,7 @@ class ModelStore:
         self.bundled = Path(bundled)
         self.source = None                     # bundled | downloaded | custom | None (no model works)
         self.version = None
-        self.fell_back = False                 # the chosen file was damaged and another one is used
+        self.fell_back = False                 # the chosen file was damaged and a lesser one (or none) is used
         self.progress = None                   # 0..1 while downloading
         self.error = None                      # code of the last failed download
         self.result = None                     # updated | up_to_date after the last check
@@ -123,6 +123,9 @@ class ModelStore:
                 continue
             self.source = source
             self.version = (info or {}).get("version")
+            if source == "downloaded" and not custom \
+                    and version_key(self.version) >= version_key(self.bundled_info().get("version")):
+                self.fell_back = False                     # a verified download fully replaces a damaged shipped file
             log.info("AI model %s (%s, GRU %d)", path, self.version or source, m.H)
             return m
         self.source = self.version = None
