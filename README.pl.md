@@ -6,21 +6,31 @@
 
 [![buycoffee.to](https://img.shields.io/badge/buycoffee.to-guciolek-ffbf00?logo=buymeacoffee&logoColor=black)](https://buycoffee.to/guciolek)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-guciolek-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/guciolek)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Guciolek-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Guciolek)
 ![Licencja: MIT](https://img.shields.io/badge/licencja-MIT-blue)
 
 **Pokaz świateł na diodach WLED, który zna utwór.**
 
-Zwykłe światła „pod muzykę” słyszą tylko ostatni ułamek sekundy, więc reagują dopiero *po* tym, jak drop już
-uderzył. DropLight sprawdza, jaki utwór gra, z wyprzedzeniem analizuje **cały utwór** i układa scenariusz:
-gdzie są spokojne fragmenty, gdzie zaczyna się rozkręcanie i dokładnie kiedy wchodzi drop. Potem dopasowuje
-scenariusz do tego, co słyszy mikrofon, i gra pokaz **na czas** — rozkręcanie narasta w ostatnich taktach,
-a drop uderza razem z muzyką, a nie po niej.
+<!-- TODO: zamienić ten zrzut na GIF z prawdziwego pokazu (docs/img/demo.gif) i dodać link do filmu z dźwiękiem. -->
+![Podgląd diod w panelu DropLight: ramka diod wokół telewizora](docs/img/live-pl.png)
 
-Gdy utwór jest nieznany, DropLight też działa: śledzi rytm na żywo, a mały model AI wyuczony na muzyce
-klubowej rozpoznaje części utworu i dropy.
+*Podgląd diod na żywo w panelu.* · ⚠️ Pokaz używa migających świateł.
 
-![Widok na żywo](docs/img/live-pl.png)
+Zwykłe światła „pod muzykę” reagują *po* dropie. DropLight sprawdza, jaki utwór gra, z wyprzedzeniem analizuje
+**cały utwór** i planuje pokaz, więc rozkręcanie kończy się równo z dropem. Gdy nie zna utworu, śledzi rytm na żywo,
+a mały model AI wyuczony na muzyce klubowej rozpoznaje części utworu i dropy.
+
+**Potrzebujesz:** sterownika WLED z taśmą adresowalną, Raspberry Pi 4/5 albo innego komputera z Linuksem i wejścia
+dźwięku (wystarczy mikrofon USB). Home Assistant nie jest konieczny.
+
+**DropLight ma dwie części:**
+
+1. **Program** to usługa na Linuksie, która prowadzi pokaz. Zainstaluj go najpierw: [Szybki start](#szybki-start).
+2. **Integracja z Home Assistantem** (opcjonalna) podaje programowi, co gra, i dodaje sterowanie. Bez programu nie
+   działa:
+
+   [![Otwórz to repozytorium w HACS w swoim Home Assistancie.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Guciolek&repository=DropLight&category=integration)
+
+> **Użycie AI:** większość kodu powstała z pomocą asystenta AI. Autor testuje całość w domu na prawdziwych diodach.
 
 ## Co potrafi
 
@@ -334,7 +344,6 @@ DropLight jest darmowy. Jeśli umila Ci wieczory, możesz postawić mi kawę:
 
 - [buycoffee.to/guciolek](https://buycoffee.to/guciolek)
 - [buymeacoffee.com/guciolek](https://buymeacoffee.com/guciolek)
-- [GitHub Sponsors](https://github.com/sponsors/Guciolek)
 
 Błędy i pomysły: [zgłoszenia na GitHubie](https://github.com/Guciolek/DropLight/issues).
 

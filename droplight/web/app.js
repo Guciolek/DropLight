@@ -7,7 +7,6 @@ const BUYCOFFEE_ACCOUNT = "guciolek";
 const BMAC_ACCOUNT = "guciolek";
 const BUYCOFFEE_URL = "https://buycoffee.to/" + BUYCOFFEE_ACCOUNT;
 const BMAC_URL = "https://buymeacoffee.com/" + BMAC_ACCOUNT;
-const SPONSORS_URL = "https://github.com/sponsors/Guciolek";
 
 // Relative API base so the panel also works behind a reverse proxy / HA ingress.
 const API = "api/";
@@ -880,7 +879,6 @@ function initFooter() {
   $("#share-download").addEventListener("click", downloadShare);
   $("#model-update").addEventListener("click", updateModel);
   $("#sup-bmac").href = BMAC_URL;
-  $("#sup-ghs").href = SPONSORS_URL;
 }
 
 async function init() {

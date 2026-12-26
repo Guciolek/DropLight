@@ -6,21 +6,31 @@
 
 [![buycoffee.to](https://img.shields.io/badge/buycoffee.to-guciolek-ffbf00?logo=buymeacoffee&logoColor=black)](https://buycoffee.to/guciolek)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-guciolek-ffdd00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/guciolek)
-[![GitHub Sponsors](https://img.shields.io/badge/GitHub%20Sponsors-Guciolek-ea4aaa?logo=githubsponsors&logoColor=white)](https://github.com/sponsors/Guciolek)
 ![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
 **A light show for your WLED LEDs that knows the song.**
 
-Most music-reactive lights only hear the last fraction of a second, so they react *after* the drop has
-already hit. DropLight finds out which song is playing, analyses the **whole track** in advance and builds a
-scenario: where the calm parts are, where the build-up starts and exactly when the drop lands. Then it lines
-the scenario up with what the microphone hears and plays the show **on time** — the build-up rises during the
-last bars and the drop hits together with the music, not after it.
+<!-- TODO: replace this screenshot with a GIF of the real show (docs/img/demo.gif) and add a link to the video with sound. -->
+![LED preview in the DropLight panel: a frame of LEDs around a TV](docs/img/live-en.png)
 
-When the song is unknown, DropLight still works: it follows the beat live, and a small AI model trained on
-club music guesses the song parts and drops.
+*The live LED preview in the web panel.* · ⚠️ The show uses flashing lights.
 
-![Live view](docs/img/live-en.png)
+Most music-reactive lights react *after* the drop. DropLight finds out which song is playing, analyses the
+**whole track** in advance and plans the show, so the build-up ends right on the drop. If the song is unknown, it
+follows the beat live, and a small AI model trained on club music guesses the song parts and drops.
+
+**You need:** a WLED controller with an addressable LED strip, a Raspberry Pi 4/5 or another Linux machine, and a
+sound input (a USB microphone is enough). Home Assistant is optional.
+
+**DropLight has two parts:**
+
+1. **The engine** is a Linux service that runs the show. Install it first: [Quick start](#quick-start).
+2. **The Home Assistant integration** (optional) tells the engine what is playing and adds the controls. It does not
+   work without the engine:
+
+   [![Open your Home Assistant instance and open this repository in HACS.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?owner=Guciolek&repository=DropLight&category=integration)
+
+> **AI disclosure:** most of the code was written with an AI coding assistant. The author tests it at home on real LEDs.
 
 ## Features
 
@@ -333,7 +343,6 @@ DropLight is free. If it makes your evenings brighter, you can buy me a coffee:
 
 - [buycoffee.to/guciolek](https://buycoffee.to/guciolek)
 - [buymeacoffee.com/guciolek](https://buymeacoffee.com/guciolek)
-- [GitHub Sponsors](https://github.com/sponsors/Guciolek)
 
 Bug reports and ideas: [GitHub issues](https://github.com/Guciolek/DropLight/issues).
 

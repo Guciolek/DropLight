@@ -1,5 +1,8 @@
 # Changelog
 
+## Unreleased
+- Panel footer: removed the GitHub Sponsors link (the profile is not active).
+
 ## 0.3.1
 - Panel → "AI model": after a missing or damaged model file was replaced by a verified download, the card kept showing "Fallback mode" although the new model was working. It now switches to "Working" as soon as the new model is in use, without a restart (`model.status` in `GET /api/state`).
 
